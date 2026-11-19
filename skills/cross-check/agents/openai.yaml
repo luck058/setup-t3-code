@@ -1,0 +1,4 @@
+interface:
+  display_name: "Cross-check"
+  short_description: "Have the other provider's model check facts, ideas, or a plan or diff"
+  default_prompt: "Use $cross-check to get an independent falsification review of this change."

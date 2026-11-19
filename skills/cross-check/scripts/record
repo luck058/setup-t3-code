@@ -1,0 +1,363 @@
+#!/usr/bin/env python3
+"""Record cross-check calls outside every repo, and enforce their caps.
+
+State lives in $AGENT_COLLAB_HOME, else $XDG_STATE_HOME/agent-collab, else
+~/.local/state/agent-collab:
+
+  events.jsonl                    every event of every task, append-only
+  tasks/<repo>/<task>/record.md   the human-readable record of one task
+  tasks/<repo>/<task>/reports/    each checker's raw reply, one file per call
+
+Exit codes: 0 ok, 2 bad input, 3 a cap blocks the call (ask the owner),
+4 the checkout changed while the checker ran.
+"""
+
+import argparse
+import datetime
+import hashlib
+import json
+import os
+import shutil
+import subprocess
+import sys
+from collections import Counter, defaultdict
+from pathlib import Path
+
+TASK_CAP = 5
+SELF_PER_PHASE = 1
+MODES = ("blind", "audit", "falsify")
+OUTCOMES = ("fixed", "rebutted", "accepted", "declined")
+
+
+def state_dir() -> Path:
+    if os.environ.get("AGENT_COLLAB_HOME"):
+        return Path(os.environ["AGENT_COLLAB_HOME"]).expanduser()
+    base = os.environ.get("XDG_STATE_HOME") or "~/.local/state"
+    return Path(base).expanduser() / "agent-collab"
+
+
+def fail(code: int, message: str):
+    print(message, file=sys.stderr)
+    sys.exit(code)
+
+
+def git(*args: str) -> str:
+    return git_bytes(*args).decode(errors="replace")
+
+
+def git_bytes(*args: str) -> bytes:
+    try:
+        return subprocess.run(["git", *args], capture_output=True, check=True).stdout
+    except (subprocess.CalledProcessError, FileNotFoundError):
+        return b""
+
+
+def repo_name() -> str:
+    top = git("rev-parse", "--show-toplevel").strip()
+    return Path(top).name if top else "no-repo"
+
+
+def checkout_state() -> dict:
+    """HEAD, plus a hash of every tracked change and every untracked file's content."""
+    digest = hashlib.sha256()
+    digest.update(git_bytes("diff", "HEAD", "--binary"))
+    digest.update(git_bytes("diff", "--cached", "--binary"))
+    digest.update(git_bytes("diff", "--binary"))  # also works before the first commit
+    top = git("rev-parse", "--show-toplevel").strip()
+    for name in sorted(git_bytes("ls-files", "--others", "--exclude-standard", "-z",
+                                 "--full-name", ":/").split(b"\0")):
+        if not name:
+            continue
+        digest.update(name)
+        path = Path(top) / name.decode(errors="replace")
+        if path.is_symlink():
+            digest.update(os.readlink(path).encode(errors="replace"))
+        elif path.is_file():
+            digest.update(path.read_bytes())
+    return {"head": git("rev-parse", "HEAD").strip(), "tree": digest.hexdigest()}
+
+
+def now() -> str:
+    return datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
+
+
+def task_key(args) -> str:
+    if "/" in args.task or args.task.startswith("."):
+        fail(2, "--task is a slug: no slashes, no leading dot")
+    return f"{args.repo or repo_name()}/{args.task}"
+
+
+def task_dir(key: str) -> Path:
+    return state_dir() / "tasks" / key
+
+
+def events(key: str | None = None) -> list[dict]:
+    path = state_dir() / "events.jsonl"
+    if not path.exists():
+        return []
+    rows = [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
+    return [r for r in rows if key is None or r["task"] == key]
+
+
+def append(event: dict, record_line: str):
+    event["at"] = now()
+    root = state_dir()
+    root.mkdir(parents=True, exist_ok=True)
+    with (root / "events.jsonl").open("a") as f:
+        f.write(json.dumps(event) + "\n")
+    with (task_dir(event["task"]) / "record.md").open("a") as f:
+        f.write(record_line + "\n")
+
+
+def require_task(key: str):
+    if not (task_dir(key) / "record.md").exists():
+        fail(2, f"no task {key}: run `record start` first")
+
+
+def calls_of(rows: list[dict]) -> dict[str, dict]:
+    return {r["call"]: r for r in rows if r["type"] == "call"}
+
+
+def cmd_start(args):
+    key = task_key(args)
+    path = task_dir(key)
+    if (path / "record.md").exists():
+        print(path)
+        return
+    (path / "reports").mkdir(parents=True, exist_ok=True)
+    (path / "record.md").write_text(f"# {args.title}\n\nTask `{key}`\n\n")
+    append({"type": "start", "task": key, "title": args.title}, f"- {now()} started")
+    print(path)
+
+
+def cmd_call(args):
+    key = task_key(args)
+    require_task(key)
+    rows = events(key)
+    calls = calls_of(rows)
+    results = {r["call"]: r for r in rows if r["type"] == "result"}
+
+    if args.retry_of and args.reconsider_of:
+        fail(2, "a call is a retry or a reconsideration, not both")
+    if args.retry_of:
+        original = calls.get(args.retry_of)
+        if not original:
+            fail(2, f"no call {args.retry_of} in this task")
+        if original.get("retry_of"):
+            fail(3, f"{args.retry_of} is itself a retry: the review is missing")
+        if results.get(args.retry_of, {}).get("status") != "failed":
+            fail(2, f"{args.retry_of} has not failed, so it needs no retry")
+        if any(c.get("retry_of") == args.retry_of for c in calls.values()):
+            fail(3, f"{args.retry_of} was already retried once: the review is missing")
+        args.mode, args.phase, args.origin = original["mode"], original["phase"], original["origin"]
+    if args.reconsider_of:
+        if args.reconsider_of not in calls:
+            fail(2, f"no call {args.reconsider_of} in this task")
+        if any(c.get("reconsider_of") == args.reconsider_of for c in calls.values()):
+            fail(3, f"{args.reconsider_of} was already reconsidered once: the owner decides")
+    if not (args.mode and args.phase and args.origin):
+        fail(2, "--mode, --phase and --origin are required")
+    if args.origin == "self" and not args.retry_of and not args.why:
+        fail(2, "--why is required: what result would change your next action?")
+
+    counted = [c for c in calls.values() if not c.get("retry_of")]
+    if not args.retry_of and not args.owner_approved:
+        if len(counted) >= TASK_CAP:
+            fail(3, f"soft cap: {len(counted)} calls on this task already. Ask the owner, "
+                    "then rerun with --owner-approved")
+        same_phase = [c for c in counted if c["origin"] == "self" and c["phase"] == args.phase]
+        if args.origin == "self" and len(same_phase) >= SELF_PER_PHASE:
+            fail(3, f"phase cap: already self-started {len(same_phase)} call in phase "
+                    f"'{args.phase}'. Ask the owner, then rerun with --owner-approved")
+
+    call_id = f"c{len(calls) + 1:02d}"
+    event = {
+        "type": "call", "task": key, "call": call_id, "mode": args.mode,
+        "phase": args.phase, "origin": args.origin, "why": args.why,
+        "retry_of": args.retry_of, "reconsider_of": args.reconsider_of,
+        "owner_approved": args.owner_approved, "checkout": checkout_state(),
+    }
+    extra = f" retry of {args.retry_of}" if args.retry_of else ""
+    extra += f" reconsiders {args.reconsider_of}" if args.reconsider_of else ""
+    append(event, f"- {now()} {call_id} {args.mode} ({args.origin}, phase {args.phase})"
+                  f"{extra}: {args.why or {'owner': 'requested by owner', 'gate': 'pipeline gate'}.get(args.origin, '')}")
+    print(call_id)
+
+
+def cmd_result(args):
+    key = task_key(args)
+    require_task(key)
+    rows = events(key)
+    call = calls_of(rows).get(args.call)
+    if not call:
+        fail(2, f"no call {args.call} in this task")
+    if any(r["type"] == "result" and r["call"] == args.call for r in rows):
+        fail(2, f"{args.call} already has a result")
+    if args.status == "ok" and (not args.report or args.findings is None):
+        fail(2, "an ok result needs --report and --findings (count of blocker and should findings)")
+    if args.report:
+        src = Path(args.report)
+        if not src.is_file():
+            fail(2, f"no report file {src}")
+        shutil.copyfile(src, task_dir(key) / "reports" / f"{args.call}.md")
+    changed = checkout_state() != call["checkout"]
+    append({"type": "result", "task": key, "call": args.call, "status": args.status,
+            "findings": args.findings, "checkout_changed": changed},
+           f"- {now()} {args.call} result: {args.status}"
+           + (f", {args.findings} blocker/should finding(s)" if args.findings is not None else "")
+           + (" — CHECKOUT CHANGED during review" if changed else ""))
+    if changed:
+        fail(4, "the checkout changed while the checker ran: inspect `git status` and "
+                "`git log`, revert anything the checker wrote, and tell the owner")
+
+
+def cmd_dispose(args):
+    key = task_key(args)
+    require_task(key)
+    rows = events(key)
+    if args.call not in calls_of(rows):
+        fail(2, f"no call {args.call} in this task")
+    if args.outcome == "declined" and args.severity != "nit":
+        fail(2, "only a nit can be declined; rebut it with evidence, fix it, "
+                "or have the owner accept it")
+    if args.settled_by and args.outcome != "rebutted":
+        fail(2, "--settled-by goes with --outcome rebutted; if the rebuttal failed, "
+                "dispose the finding again as fixed or accepted")
+    settled = f" (settled by {args.settled_by})" if args.settled_by else ""
+    append({"type": "dispose", "task": key, "call": args.call, "finding": args.finding,
+            "severity": args.severity, "outcome": args.outcome, "note": args.note,
+            "settled_by": args.settled_by},
+           f"- {now()} {args.call}/{args.finding} [{args.severity}] {args.outcome}{settled}: "
+           f"{args.note}")
+
+
+def cmd_summary(args):
+    key = task_key(args)
+    require_task(key)
+    rows = events(key)
+    calls = calls_of(rows)
+    results = {r["call"]: r for r in rows if r["type"] == "result"}
+    disposed = defaultdict(dict)
+    for r in rows:
+        if r["type"] == "dispose":
+            disposed[r["call"]][r["finding"]] = r
+    counted = [c for c in calls.values() if not c.get("retry_of")]
+    print(f"Task {key}: {len(calls)} call(s), {len(counted)} toward the cap of {TASK_CAP}")
+    for cid, c in calls.items():
+        res = results.get(cid)
+        status = res["status"] if res else "pending"
+        outcomes = Counter(d["outcome"] for d in disposed[cid].values())
+        material = [d for d in disposed[cid].values() if d["severity"] != "nit"]
+        rebutted = [d["finding"] for d in material
+                    if d["outcome"] == "rebutted" and not d.get("settled_by")]
+        line = f"  {cid} {c['mode']} ({c['origin']}, {c['phase']}): {status}"
+        if res and res.get("findings") is not None:
+            open_count = res["findings"] - len(material)
+            line += f", {res['findings']} blocker/should finding(s)"
+            if outcomes:
+                line += "; dispositions: " + ", ".join(
+                    f"{n} {o}" for o, n in sorted(outcomes.items()))
+            if open_count > 0:
+                line += f"; {open_count} blocker/should WITHOUT A DISPOSITION"
+            if rebutted:
+                line += f"; rebutted {', '.join(rebutted)}: the checker or owner must settle"
+        if res and res.get("checkout_changed"):
+            line += ", CHECKOUT CHANGED"
+        print(line)
+    for cid, c in calls.items():
+        res = results.get(cid)
+        if c.get("retry_of"):
+            continue
+        if res and res["status"] == "failed" and not any(
+                x.get("retry_of") == cid and results.get(x["call"], {}).get("status") == "ok"
+                for x in calls.values()):
+            print(f"  ⚠️ Review missing: {c['mode']} ({cid})")
+
+
+def cmd_stats(args):
+    rows = events()
+    calls = {(r["task"], r["call"]): r for r in rows if r["type"] == "call"}
+    per = defaultdict(Counter)
+    for (task, cid), c in calls.items():
+        per[c["mode"]]["calls"] += 1
+    for r in rows:
+        mode = calls.get((r["task"], r.get("call")), {}).get("mode")
+        if not mode:
+            continue
+        if r["type"] == "result":
+            per[mode]["failed" if r["status"] == "failed" else "ok"] += 1
+            per[mode]["findings"] += r.get("findings") or 0
+    latest = {}
+    for r in rows:
+        if r["type"] == "dispose":
+            latest[(r["task"], r["call"], r["finding"])] = r
+    for (task, cid, _), r in latest.items():
+        mode = calls.get((task, cid), {}).get("mode")
+        if not mode:
+            continue
+        unsettled = r["outcome"] == "rebutted" and r["severity"] != "nit" \
+            and not r.get("settled_by")
+        per[mode]["disputed" if unsettled else r["outcome"]] += 1
+    cols = ["calls", "ok", "failed", "findings", *OUTCOMES, "disputed"]
+    print("mode     " + " ".join(f"{c:>9}" for c in cols))
+    for mode in MODES:
+        print(f"{mode:<9}" + " ".join(f"{per[mode][c]:>9}" for c in cols))
+    print("Real findings = fixed + accepted. False alarms = rebutted (settled). "
+          "Disputed = rebutted, not yet settled.")
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__,
+                                formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = p.add_subparsers(dest="cmd", required=True)
+
+    def task_cmd(name, help_text):
+        s = sub.add_parser(name, help=help_text)
+        s.add_argument("--task", required=True, help="slug naming the task")
+        s.add_argument("--repo", help="repo name; default: the current git repo")
+        return s
+
+    s = task_cmd("start", "create a task record")
+    s.add_argument("--title", required=True)
+    s.set_defaults(func=cmd_start)
+
+    s = task_cmd("call", "register a checker call; prints its id")
+    s.add_argument("--mode", choices=MODES)
+    s.add_argument("--phase", help="research, implementation, debugging, redesign, ...")
+    s.add_argument("--origin", choices=("owner", "gate", "self"))
+    s.add_argument("--why", help="what result would change your next action")
+    s.add_argument("--retry-of", metavar="CALL")
+    s.add_argument("--reconsider-of", metavar="CALL")
+    s.add_argument("--owner-approved", action="store_true",
+                   help="the owner approved going past a cap")
+    s.set_defaults(func=cmd_call)
+
+    s = task_cmd("result", "record a checker's reply and check the checkout")
+    s.add_argument("--call", required=True)
+    s.add_argument("--status", required=True, choices=("ok", "failed"))
+    s.add_argument("--report", help="file holding the raw reply")
+    s.add_argument("--findings", type=int, help="number of blocker and should findings")
+    s.set_defaults(func=cmd_result)
+
+    s = task_cmd("dispose", "record the disposition of one finding")
+    s.add_argument("--call", required=True)
+    s.add_argument("--finding", required=True)
+    s.add_argument("--severity", required=True, choices=("blocker", "should", "nit"))
+    s.add_argument("--outcome", required=True, choices=OUTCOMES)
+    s.add_argument("--note", required=True, help="the evidence")
+    s.add_argument("--settled-by", choices=("checker", "owner"),
+                   help="with --outcome rebutted: who accepted the rebuttal")
+    s.set_defaults(func=cmd_dispose)
+
+    s = task_cmd("summary", "summarise one task")
+    s.set_defaults(func=cmd_summary)
+
+    s = sub.add_parser("stats", help="per-mode value across all tasks")
+    s.set_defaults(func=cmd_stats)
+
+    args = p.parse_args()
+    args.func(args)
+
+
+if __name__ == "__main__":
+    main()
