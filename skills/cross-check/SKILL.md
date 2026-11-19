@@ -70,6 +70,8 @@ AGENTS.md override these.
    rebutted and settled under Disputes below. That covers implementing a
    reviewed plan and committing a reviewed diff. Do not edit the checkout
    while a review runs. End your turn; completion wakes you. Do not poll.
+   The only exception is a checker that cannot answer: see Unavailable
+   checker.
 6. **Take the result.** Save the reply and check the checkout:
 
    ```bash
@@ -86,8 +88,12 @@ AGENTS.md override these.
    ```bash
    record dispose --task <slug> --call <id> --finding <F1> \
      --severity blocker|should|nit \
-     --outcome fixed|rebutted|accepted|declined --note "<evidence>"
+     --outcome fixed|rebutted|accepted|declined --note "<evidence>" \
+     [--settled-by checker|owner]
    ```
+
+   `--severity` is the checker's severity. If you think a finding is rated
+   too high, rebut it with evidence; do not downgrade it to decline it.
 
    - `fixed`: you made the change and verified it.
    - `rebutted`: you have counterevidence (file:line, test, output).
@@ -96,7 +102,7 @@ AGENTS.md override these.
      risk on their behalf.
    - `declined`: nits only. Your call is final.
 
-   Check each finding and its severity yourself: the checker over-reports.
+   Check each finding yourself: the checker over-reports.
    Never agree just to end the loop, and never drop a finding silently.
 8. **Report.** Give the owner the checker's model and effort, each finding
    with its outcome, anything unresolved, and the call count
@@ -107,9 +113,12 @@ AGENTS.md override these.
 A rebutted `blocker` or `should` stays open until the checker accepts the
 rebuttal or the owner decides. Send the rebuttal and its evidence to the
 checker once: in the next round if one is due, otherwise in one focused
-`--reconsider-of` call with only the disputed findings. If the checker still
-disagrees, or a cap blocks the reconsideration, stop at "ready for you" and
-give the owner both sides in 2-3 lines each.
+`--reconsider-of` call with only the disputed findings. When the checker or
+the owner accepts the rebuttal, log it against the original call and finding
+with `record dispose ... --outcome rebutted --settled-by checker|owner`. If
+the checker still disagrees, or a cap blocks the reconsideration, stop at
+"ready for you" and give the owner both sides in 2-3 lines each. If the
+rebuttal loses, fix the finding or have the owner accept it, and log that.
 
 ## Unavailable checker
 
@@ -118,16 +127,17 @@ None of these is approval.
 
 1. Retry once with `--retry-of`.
 2. If it fails again, do not substitute a model.
-   - Owner-requested or gate call: finish the work, stop at "ready for you",
-     and put `⚠️ Review missing: <mode> on <artifact>` at the top of your
-     reply and of any PR description.
+   - Owner-requested or gate call: the gate opens without the review (the
+     owner's choice). Finish the work, stop at "ready for you", and put
+     `⚠️ Review missing: <mode> on <artifact>` at the top of your reply and
+     of any PR description.
    - Self-started call: carry on, and note the missing check in your reply.
 
 ## Measuring value
 
 `record stats` shows calls, findings and outcomes per mode across all tasks.
 It uses each finding's latest outcome. `fixed` and `accepted` count as real
-findings, and `rebutted` as false alarms.
+findings, settled rebuttals as false alarms, and unsettled ones as disputed.
 A mode that keeps producing false alarms or nothing at all should be retired.
 
 ---

@@ -62,6 +62,7 @@ def checkout_state() -> dict:
     digest = hashlib.sha256()
     digest.update(git_bytes("diff", "HEAD", "--binary"))
     digest.update(git_bytes("diff", "--cached", "--binary"))
+    digest.update(git_bytes("diff", "--binary"))  # also works before the first commit
     top = git("rev-parse", "--show-toplevel").strip()
     for name in sorted(git_bytes("ls-files", "--others", "--exclude-standard", "-z",
                                  "--full-name", ":/").split(b"\0")):
@@ -69,7 +70,9 @@ def checkout_state() -> dict:
             continue
         digest.update(name)
         path = Path(top) / name.decode(errors="replace")
-        if path.is_file():
+        if path.is_symlink():
+            digest.update(os.readlink(path).encode(errors="replace"))
+        elif path.is_file():
             digest.update(path.read_bytes())
     return {"head": git("rev-parse", "HEAD").strip(), "tree": digest.hexdigest()}
 
@@ -217,9 +220,15 @@ def cmd_dispose(args):
     if args.outcome == "declined" and args.severity != "nit":
         fail(2, "only a nit can be declined; rebut it with evidence, fix it, "
                 "or have the owner accept it")
+    if args.settled_by and args.outcome != "rebutted":
+        fail(2, "--settled-by goes with --outcome rebutted; if the rebuttal failed, "
+                "dispose the finding again as fixed or accepted")
+    settled = f" (settled by {args.settled_by})" if args.settled_by else ""
     append({"type": "dispose", "task": key, "call": args.call, "finding": args.finding,
-            "severity": args.severity, "outcome": args.outcome, "note": args.note},
-           f"- {now()} {args.call}/{args.finding} [{args.severity}] {args.outcome}: {args.note}")
+            "severity": args.severity, "outcome": args.outcome, "note": args.note,
+            "settled_by": args.settled_by},
+           f"- {now()} {args.call}/{args.finding} [{args.severity}] {args.outcome}{settled}: "
+           f"{args.note}")
 
 
 def cmd_summary(args):
@@ -239,7 +248,8 @@ def cmd_summary(args):
         status = res["status"] if res else "pending"
         outcomes = Counter(d["outcome"] for d in disposed[cid].values())
         material = [d for d in disposed[cid].values() if d["severity"] != "nit"]
-        rebutted = [d["finding"] for d in material if d["outcome"] == "rebutted"]
+        rebutted = [d["finding"] for d in material
+                    if d["outcome"] == "rebutted" and not d.get("settled_by")]
         line = f"  {cid} {c['mode']} ({c['origin']}, {c['phase']}): {status}"
         if res and res.get("findings") is not None:
             open_count = res["findings"] - len(material)
@@ -283,13 +293,17 @@ def cmd_stats(args):
             latest[(r["task"], r["call"], r["finding"])] = r
     for (task, cid, _), r in latest.items():
         mode = calls.get((task, cid), {}).get("mode")
-        if mode:
-            per[mode][r["outcome"]] += 1
-    cols = ["calls", "ok", "failed", "findings", *OUTCOMES]
+        if not mode:
+            continue
+        unsettled = r["outcome"] == "rebutted" and r["severity"] != "nit" \
+            and not r.get("settled_by")
+        per[mode]["disputed" if unsettled else r["outcome"]] += 1
+    cols = ["calls", "ok", "failed", "findings", *OUTCOMES, "disputed"]
     print("mode     " + " ".join(f"{c:>9}" for c in cols))
     for mode in MODES:
         print(f"{mode:<9}" + " ".join(f"{per[mode][c]:>9}" for c in cols))
-    print("Real findings = fixed + accepted. False alarms = rebutted.")
+    print("Real findings = fixed + accepted. False alarms = rebutted (settled). "
+          "Disputed = rebutted, not yet settled.")
 
 
 def main():
@@ -331,6 +345,8 @@ def main():
     s.add_argument("--severity", required=True, choices=("blocker", "should", "nit"))
     s.add_argument("--outcome", required=True, choices=OUTCOMES)
     s.add_argument("--note", required=True, help="the evidence")
+    s.add_argument("--settled-by", choices=("checker", "owner"),
+                   help="with --outcome rebutted: who accepted the rebuttal")
     s.set_defaults(func=cmd_dispose)
 
     s = task_cmd("summary", "summarise one task")

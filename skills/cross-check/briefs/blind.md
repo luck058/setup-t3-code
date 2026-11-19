@@ -6,6 +6,9 @@ The checker can read the repository, so check that it holds no plan, draft
 or notes for this task: plans live in the task record, outside every repo.
 If a draft was committed, give the checker the last commit before it, and add
 `Read only commit <sha>: use git show and git grep against it` to the brief.
+If the draft is in a file agents load at startup (AGENTS.md, CLAUDE.md or
+their includes), pinning cannot hide it: skip the blind call and tell the
+owner why.
 
 Fill every `<...>`. Put in only what you would give a capable engineer who
 must solve the problem from scratch. Leave out your solution, the options you
