@@ -1,0 +1,6 @@
+interface:
+  display_name: "Lead"
+  short_description: "Run a coding task through cross-model check-ins to a ready local branch"
+  default_prompt: "Use $lead to take this coding task to a reviewed, committed local branch."
+policy:
+  allow_implicit_invocation: false
