@@ -1,0 +1,131 @@
+---
+name: cross-check
+description: Consult an independent model from another provider (for an Opus lead, GPT Sol) as a read-only checker. Use when the user asks to cross-check, fact-check, get the other model's blind take, or have it challenge or review a plan or diff; when the `lead` pipeline reaches a gate; or, on your own judgment at most once per phase, before committing to a decision that is costly to reverse or rests on a premise you have not verified. Not for small, low-risk changes.
+---
+
+# Cross-check
+
+Get an independent model to check your work. The checker runs as a fresh,
+read-only, stateless task, and it gets only the brief you write. Three modes,
+each with its own template in `briefs/`:
+
+| Mode | Use it for | The checker sees | Withheld |
+|---|---|---|---|
+| Blind alternative (`briefs/blind.md`) | Its own ideas, before it sees yours | Problem, requirements, constraints, sources | Your solution, options, reasoning, confidence, plan |
+| Evidence audit (`briefs/audit.md`) | Facts and assumptions | The decision, the premises as falsifiable questions, source pointers | Expected answers, confidence, narrative |
+| Falsification review (`briefs/falsify.md`) | A direct challenge to a plan or diff | The artifact (a plan's reviewer view, or a diff) + requirements | Your reasoning, verdict, authorship, earlier reviews |
+
+The modes are independent, not a sequence. A blind alternative must run before
+the checker ever sees your plan, or not at all. An evidence audit about the
+same artifact rides inside a falsification review instead of a separate call.
+
+## Defaults
+
+The owner's instructions in the conversation or their global CLAUDE.md /
+AGENTS.md override these.
+
+- **Checker:** the flagship family of the provider that is not yours: Sol for
+  Codex, Opus for Claude. Take the highest version that
+  `orchestrator_capabilities` lists. Never use Astra or Fable unless the owner
+  names them. If the family is not listed, the checker is unavailable. Do not
+  substitute another model.
+- **Effort, per model in any role:** Sol `reasoningEffort: "xhigh"`, Opus
+  `effort: "medium"`. Each provider names the option differently; use the
+  name from the capabilities output.
+- **Caps:** at most 1 self-started call per phase (research, implementation,
+  debugging, redesign...), about that phase. Soft cap of 5 calls per task;
+  past that, ask the owner. A retry is free; a reconsideration counts.
+
+## Steps
+
+1. **Justify the call.** Unless the owner asked for it or a `lead` gate
+   requires it, write one line first: what result would change your next
+   action. If nothing would, do not call.
+2. **Register the call.** The script enforces the caps and logs everything
+   outside every repo. Its path is `${CLAUDE_SKILL_DIR}/scripts/record` in
+   Claude Code, or `scripts/record` next to this SKILL.md in Codex.
+
+   ```bash
+   record start --task <slug> --title "<one line>"          # once per task
+   record call --task <slug> --mode blind|audit|falsify \
+     --phase <phase> --origin owner|gate|self --why "<step 1 line>" \
+     [--retry-of <call>] [--reconsider-of <call>] [--owner-approved]
+   ```
+
+   `call` prints a call id. Exit code 3 means a cap blocks the call: tell the
+   owner, and pass `--owner-approved` only after they say yes.
+3. **Write the brief** from the mode's template. Fill every placeholder. Keep
+   your opinions, preferences and confidence out of it, and avoid words like
+   "confirm", "obviously" or "we already established".
+4. **Dispatch.** In T3 Code, call `orchestrator_capabilities`, then
+   `delegate_task` with an explicit `target` (`providerInstanceId`, `model`
+   and the effort option). Never send a provider-only target, because T3 then
+   picks the first listed model. Use `role: "review"`, `mode: "async"`, and a
+   new `clientRequestId` per call. Outside T3, a Claude lead may use the
+   `chatgpt-review` skill; a Codex lead has no route, so treat the checker as
+   unavailable.
+5. **Wait at a gate.** Do nothing that depends on the result until it arrives
+   and every material finding has a disposition. That covers implementing a
+   reviewed plan and committing a reviewed diff. Do not edit the checkout
+   while a review runs. End your turn; completion wakes you. Do not poll.
+6. **Take the result.** Save the reply and check the checkout:
+
+   ```bash
+   record result --task <slug> --call <id> --status ok|failed --report <file>
+   ```
+
+   The script compares HEAD and `git status` with their state at dispatch. If
+   the checker changed the checkout, revert its changes and tell the owner.
+7. **Disposition every finding** with evidence, then log it:
+
+   ```bash
+   record dispose --task <slug> --call <id> --finding <F1> \
+     --severity blocker|should|nit \
+     --outcome fixed|rebutted|accepted|declined --note "<evidence>"
+   ```
+
+   - `fixed`: you made the change and verified it.
+   - `rebutted`: you have counterevidence (file:line, test, output).
+     "Out of scope" needs a reason why the stated consequence does not matter.
+   - `accepted`: the **owner** accepts it as a residual risk. Never accept a
+     risk on their behalf.
+   - `declined`: nits only. Your call is final.
+
+   Check each finding and its severity yourself: the checker over-reports.
+   Never agree just to end the loop, and never drop a finding silently.
+8. **Report.** Give the owner the checker's model and effort, each finding
+   with its outcome, anything unresolved, and the call count
+   (`record summary --task <slug>`). Keep the raw report: `result` stored it.
+
+## Disputes
+
+When you rebut a `blocker` or `should`, send the rebuttal and its evidence to
+the checker once. Put it in the next round if one is due. If not, make one
+focused `--reconsider-of` call with only the disputed findings, unless the cap
+blocks it. If it is still disputed, stop at "ready for you" and give the owner
+both sides in 2-3 lines each.
+
+## Unavailable checker
+
+The family is not listed, the call errors or times out, or there is no reply.
+None of these is approval.
+
+1. Retry once with `--retry-of`.
+2. If it fails again, do not substitute a model. Finish the work, stop at
+   "ready for you", and put `⚠️ Review missing: <mode> on <artifact>` at the
+   top of your reply and of any PR description.
+
+A self-started call that fails is just noted in your reply.
+
+## Measuring value
+
+`record stats` shows calls, findings and outcomes per mode across all tasks.
+`fixed` and `accepted` count as real findings, and `rebutted` as false alarms.
+A mode that keeps producing false alarms or nothing at all should be retired.
+
+---
+
+The finding IDs, severities, the rule that a timeout is not approval, and the
+anti-sycophancy rules are adapted from tstack's `sol-loop`
+(https://github.com/t3dotgg/tstack, MIT License, Copyright (c) 2026 Theo
+Browne).
