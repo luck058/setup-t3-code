@@ -70,8 +70,8 @@ AGENTS.md override these.
    rebutted and settled under Disputes below. That covers implementing a
    reviewed plan and committing a reviewed diff. Do not edit the checkout
    while a review runs. End your turn; completion wakes you. Do not poll.
-   The only exception is a checker that cannot answer: see Unavailable
-   checker.
+   If the checker cannot answer, follow Unavailable checker: a plan review
+   still blocks; other gates open with a flag.
 6. **Take the result.** Save the reply and check the checkout:
 
    ```bash
@@ -127,10 +127,12 @@ None of these is approval.
 
 1. Retry once with `--retry-of`.
 2. If it fails again, do not substitute a model.
-   - Owner-requested or gate call: the gate opens without the review (the
-     owner's choice). Finish the work, stop at "ready for you", and put
-     `⚠️ Review missing: <mode> on <artifact>` at the top of your reply and
-     of any PR description.
+   - Review of a plan (owner-requested or gate): the gate stays closed. Do
+     not implement the plan. Stop and hand back with
+     `⚠️ Review missing: <mode> on <artifact>` at the top of your reply.
+   - Any other owner-requested or gate call: finish the work, stop at "ready
+     for you", and put `⚠️ Review missing: <mode> on <artifact>` at the top
+     of your reply and of any PR description.
    - Self-started call: carry on, and note the missing check in your reply.
 
 ## Measuring value
