@@ -57,7 +57,9 @@ VERDICT: APPROVE or CHANGES
 F1 [blocker|should|nit] <requirement violated> | <failure scenario> |
    <evidence: file:line, command output, or reasoning marked inference> |
    <impact> | <smallest fix or the test that would show it>
-<if premises were given: the premise table, as in an evidence audit>
+<if premises were given: one row per premise, ID | supported / refuted /
+unknown | evidence | what it changes if false; then the premises the artifact
+depends on that are missing from the list, in the same format>
 Label each finding demonstrated or hypothesis. Keep finding IDs stable.
 Under 700 words.
 ```

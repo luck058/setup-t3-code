@@ -24,8 +24,9 @@ same artifact rides inside a falsification review instead of a separate call.
 The owner's instructions in the conversation or their global CLAUDE.md /
 AGENTS.md override these.
 
-- **Checker:** the flagship family of the provider that is not yours: Sol for
-  Codex, Opus for Claude. Take the highest version that
+- **Checker:** the flagship family of the other provider. A Claude lead uses
+  Sol (Codex provider). A Codex lead uses Opus (Claude provider). Take the
+  highest version that
   `orchestrator_capabilities` lists. Never use Astra or Fable unless the owner
   names them. If the family is not listed, the checker is unavailable. Do not
   substitute another model.
@@ -65,16 +66,20 @@ AGENTS.md override these.
    `chatgpt-review` skill; a Codex lead has no route, so treat the checker as
    unavailable.
 5. **Wait at a gate.** Do nothing that depends on the result until it arrives
-   and every material finding has a disposition. That covers implementing a
+   and every material finding is closed: fixed, accepted by the owner, or
+   rebutted and settled under Disputes below. That covers implementing a
    reviewed plan and committing a reviewed diff. Do not edit the checkout
    while a review runs. End your turn; completion wakes you. Do not poll.
 6. **Take the result.** Save the reply and check the checkout:
 
    ```bash
-   record result --task <slug> --call <id> --status ok|failed --report <file>
+   record result --task <slug> --call <id> --status ok --report <file> \
+     --findings <number of blocker and should findings>
+   record result --task <slug> --call <id> --status failed
    ```
 
-   The script compares HEAD and `git status` with their state at dispatch. If
+   The script compares HEAD, the working-tree diff and untracked files with
+   their state at dispatch. If
    the checker changed the checkout, revert its changes and tell the owner.
 7. **Disposition every finding** with evidence, then log it:
 
@@ -99,11 +104,12 @@ AGENTS.md override these.
 
 ## Disputes
 
-When you rebut a `blocker` or `should`, send the rebuttal and its evidence to
-the checker once. Put it in the next round if one is due. If not, make one
-focused `--reconsider-of` call with only the disputed findings, unless the cap
-blocks it. If it is still disputed, stop at "ready for you" and give the owner
-both sides in 2-3 lines each.
+A rebutted `blocker` or `should` stays open until the checker accepts the
+rebuttal or the owner decides. Send the rebuttal and its evidence to the
+checker once: in the next round if one is due, otherwise in one focused
+`--reconsider-of` call with only the disputed findings. If the checker still
+disagrees, or a cap blocks the reconsideration, stop at "ready for you" and
+give the owner both sides in 2-3 lines each.
 
 ## Unavailable checker
 
@@ -111,16 +117,17 @@ The family is not listed, the call errors or times out, or there is no reply.
 None of these is approval.
 
 1. Retry once with `--retry-of`.
-2. If it fails again, do not substitute a model. Finish the work, stop at
-   "ready for you", and put `⚠️ Review missing: <mode> on <artifact>` at the
-   top of your reply and of any PR description.
-
-A self-started call that fails is just noted in your reply.
+2. If it fails again, do not substitute a model.
+   - Owner-requested or gate call: finish the work, stop at "ready for you",
+     and put `⚠️ Review missing: <mode> on <artifact>` at the top of your
+     reply and of any PR description.
+   - Self-started call: carry on, and note the missing check in your reply.
 
 ## Measuring value
 
 `record stats` shows calls, findings and outcomes per mode across all tasks.
-`fixed` and `accepted` count as real findings, and `rebutted` as false alarms.
+It uses each finding's latest outcome. `fixed` and `accepted` count as real
+findings, and `rebutted` as false alarms.
 A mode that keeps producing false alarms or nothing at all should be retired.
 
 ---

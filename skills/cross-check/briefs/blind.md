@@ -2,6 +2,11 @@
 
 Send this only before the checker has seen any plan for this task.
 
+The checker can read the repository, so check that it holds no plan, draft
+or notes for this task: plans live in the task record, outside every repo.
+If a draft was committed, give the checker the last commit before it, and add
+`Read only commit <sha>: use git show and git grep against it` to the brief.
+
 Fill every `<...>`. Put in only what you would give a capable engineer who
 must solve the problem from scratch. Leave out your solution, the options you
 are weighing, your reasoning, your confidence, earlier reviews, and the path
