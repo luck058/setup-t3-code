@@ -18,12 +18,3 @@ Agents work together here to design, build, and refine it.
 Files here are linked into each agent's config location by a symlink
 script, not copied by hand. Keep the repo as the source of truth. The
 script is still to be written.
-
-## Working here
-
-- Make one branch and one PR for each skill or change.
-- After a PR merges, delete its local branch and verify that GitHub deleted
-  its remote branch.
-- Keep each skill self-contained, in its own directory.
-- Record what a skill is for and when it should trigger.
-- If the goal of a change is unclear, ask the owner first.
