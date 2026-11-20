@@ -15,6 +15,6 @@ Agents work together here to design, build, and refine it.
 
 ## Installing
 
-Files here are linked into each agent's config location by a symlink
-script, not copied by hand. Keep the repo as the source of truth. The
-script is still to be written.
+`install.sh` symlinks files here into each agent's config location; never
+copy them by hand. Keep the repo as the source of truth. Global instructions
+for both agents live in `defaults/AGENTS.md`.
