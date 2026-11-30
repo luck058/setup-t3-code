@@ -10,3 +10,10 @@ These apply in every project. A project's own AGENTS.md or CLAUDE.md adds to the
 - Make the parts most likely to be replaced swappable by editing only that module and the code that wires it in, then deploying. Support runtime switching only when there's a concrete reason. Add a separate swap abstraction only when you can name a realistic replacement and say what callers need from it.
 - Suggest architecture improvements when you can state the concrete benefit and cost. Ask before widening the task to make them.
 - Use a diagram when structure or sequence is the point (how components connect, the steps of a flow, what changed), not for simple answers. Let it replace prose rather than repeat it, and keep it small. When proposing a non-trivial design, sketch it. When asked how existing code works, draw it from the current code and tie each key step to the file and interface that implements it. Use the best-suited format available, such as an HTML diagram where one can be shown. In committed docs, use Mermaid.
+
+## Docker
+
+- On rootless Docker (`docker context show` prints `rootless`), run containers that mount the workspace as their default root user, not `--user`: container root maps to you, so files keep your ownership.
+- Publish ports on `127.0.0.1` only; pass `--rm` to throwaway containers.
+- Never mount `~/.ssh`, `~/.claude`, `~/.codex` or `~/.t3`, and never pass `--cgroup-parent` or `--security-opt no-new-privileges=false`.
+- Check `docker info` for memory and CPU limits before heavy builds or parallel containers.
