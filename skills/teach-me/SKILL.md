@@ -1,6 +1,6 @@
 ---
 name: "teach-me"
-description: "Run an interactive tutor-style learning session on any topic as repeating teach and quiz blocks, most important ideas first, with spaced-repetition questions. Use when the user says teach me, help me learn, walk me through, tutor me, or explain X from scratch."
+description: "Run an interactive tutor-style learning session on any topic as repeating teach and quiz blocks, most important ideas first, with spaced-repetition questions. Use when the user says teach me, help me learn, tutor me, or quiz me."
 ---
 
 # Teach Me
