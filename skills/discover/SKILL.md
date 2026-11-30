@@ -77,12 +77,12 @@ what to produce.
      - `removes_or_weakens_tests`.
    - **`title`** and **`slice`:** a short name, and the end-to-end path the milestone adds.
    - **`criteria`:** Given/When/Then statements. Prefer kind `cli`, with a shell `command`
-     run from the repository root of a fresh export (no `.git`) in a `python:3.12-slim`
-     container with no network. Nothing else is installed: no third-party packages, no
+     run from the repository root of a fresh export (no `.git`) in a container with no
+     network: `python:3.12-slim` unless the Brief sets `acceptance_image`. In that default
+     nothing else is installed: no third-party packages, no
      project dependencies, no other toolchains, and none can be fetched. A command that
      needs more fails every time, after the build as well as before it. If the project
-     needs more, tell the owner before writing criteria: the run needs a custom registry
-     (see step 12) naming an image that has it installed. Set
+     needs more, propose an `acceptance_image` that has it (step 9). Set
      `expect_exit` and `expect_stdout_contains` so that the command **fails on the current
      code** and passes only once the milestone works. Set `expect_red = false` only for a
      criterion that guards behaviour that already exists. Use kind `manual` only for what no
@@ -92,49 +92,54 @@ what to produce.
      summary rather than asking the owner for it.
 7. **Invariants.** Properties every milestone must keep, each written as Given/When/Then with
    a `command` that exits 0 on every candidate in that same container (for example, the
-   existing tests still pass, if they need only Python's standard library). A property
+   existing tests still pass, if the image has what they need). A property
    that can't be a command becomes a manual criterion instead.
 8. **Effects.** For code areas with rules (`effects`: `{area, allow}`, where `allow` ⊆
    fs, db, network, subprocess, env), list what each area may do. An area with no effects
    is pure. A violation pauses the run for the owner. Declare these only where the owner
    wants them enforced.
-9. **Money and cadence.**
+9. **Run settings.**
    - **`budget.ceiling_gbp`:** a hard ceiling for the whole run. Propose one from the
      milestone estimates, with a margin for reviews and re-plans: each build waits
      until its estimate fits in what is left.
    - **`budget.paid_frontier`:** off unless the owner explicitly wants metered frontier
      models (`enabled = true`, with their own `cap_gbp`).
+   - **`acceptance_image`:** only when the project needs more than Python 3.12 alone. A
+     public image gives a toolchain; project dependencies need an image built with them.
+     `wf` pulls an image only when it is pinned by digest (`node:22-slim@sha256:…`; look
+     the digest up, never guess it); otherwise the owner builds it as `harnessrun`
+     (`docker build -t <name> .`) before the run. It must have `bash`; commands run as a
+     non-root user with `HOME=/tmp`, 1 GB of memory and 256 processes.
    - **`approval_level`:**
      - `scope` (default): plans inside the approved scope are auto-approved after a
        cross-model review;
      - `milestone`: the owner approves each plan.
 10. **Close the open questions.** `open_questions` must be empty before the Brief can be
     approved. Settle each one or drop it.
-11. **Write and check the Brief.** Write it as JSON to `brief.json` outside the target
-    repository (never commit it). Ids of milestones, criteria and invariants must be unique
-    across all three. Validate it:
+11. **Write and check the Brief.** Write it as JSON to `/srv/wf-briefs/<name>.json`
+    (`<name>` in lowercase letters, digits and hyphens), where `harnessrun` can read it,
+    and `chmod 640` it; if that folder does not exist, write it outside the target
+    repository. Never commit it. Ids of milestones, criteria and
+    invariants must be unique across all three. Validate it:
 
     ```bash
-    wf brief check brief.json   # schema, ids, areas, paid frontier, open questions
+    wf brief check /srv/wf-briefs/<name>.json   # schema, ids, areas, paid frontier, questions
     ```
 
     If `wf` is not on your PATH, use `~/agent-workflow/.venv/bin/wf`; if neither exists,
     tell the owner the check is still to run. It prints `ok: …` when the Brief is valid. Fix
     every problem it reports. Then show the owner a short summary: the milestones, what each
-    may do, its criteria, the invariants, the budget, and the approval level.
-12. **Hand back.** The `harnessrun` account cannot read your files, so give the owner the
-    Brief's path and these steps, run as `harnessrun` over SSH at a terminal:
+    may do, its criteria, the invariants, the budget, any acceptance image, and the
+    approval level.
+12. **Hand back.** Give the owner this command, run as `harnessrun` over SSH at a terminal:
 
     ```bash
-    mkdir -p ~/briefs && cat > ~/briefs/<name>.json   # paste the Brief, then Ctrl-D
-    wf start --brief ~/briefs/<name>.json   # shows the scope; type 2 characters to approve
+    wf start --brief /srv/wf-briefs/<name>.json   # shows the scope; type 2 characters
     ```
 
-    If the project needs a custom acceptance image, the owner also needs a copy of
-    agent-workflow's `src/wf/workflow.toml` with `modules.acceptance.config.image` changed
-    to an image `harnessrun`'s Docker can pull. Commands run in it with `bash`, as a
-    non-root user with `HOME=/tmp`, 1 GB of memory and 256 processes. Pass
-    `--registry <file>` to both `wf brief check` and `wf start`.
+    If `/srv/wf-briefs` does not exist (agent-workflow's `setup.sh` makes it), the owner
+    pastes the Brief instead: `mkdir -p ~/briefs && cat > ~/briefs/<name>.json`, then
+    Ctrl-D, and starts that file.
 
     After approving, Enter carries on with the run; otherwise the timer does. If they
     decline or leave, `wf approve` approves it later. Starting and approving the run are
