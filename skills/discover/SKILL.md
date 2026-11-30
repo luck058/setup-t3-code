@@ -41,23 +41,28 @@ what to produce.
      (`target.base_branch`, default `main`). Delivery opens PRs on GitHub, so give the
      `url`. Read the repository (structure, how it runs, its tests, its CI) before asking
      anything it can answer.
-   - **New repository (greenfield):** `wf` does not create repositories. Tell the owner to
-     create it on GitHub with at least one commit on the base branch before `wf start`.
-     Propose a ports-and-adapters layout, with pure core logic and I/O at the edges, so the
-     effect contracts in step 8 mean something.
+   - **New repository (greenfield):** `wf` does not create repositories; it needs one with
+     at least one commit on the base branch. Offer to create it, and do so only if the
+     owner agrees: `gh repo create <owner>/<name> --private --add-readme`, then clone it as
+     a T3 project (if T3's project tools are available) so later work can read it. Set
+     `target.url` to it and `target.base_branch` to the branch `gh` created (the account's
+     default, not always `main`). If `gh` cannot create it, tell the owner to. Propose a
+     ports-and-adapters layout, with pure core logic and I/O at the edges, so the effect
+     contracts in step 8 mean something.
 3. **Prior art.** Briefly look for how others solved this (libraries, known designs). Bring
    anything that changes a decision into the interview as a recommendation.
 4. **Interview** the owner, foundations first:
    - goal and users;
    - non-goals and constraints;
    - the milestones;
-   - for each milestone, its criteria;
    - the invariants and effects;
    - the budget and approval level.
 5. **Slice milestones vertically.** Each milestone runs end to end through the product's
    normal entry point and becomes exactly one PR, stacked on the one before it. A single
    feature is one milestone. Order milestones so each builds only on those below it.
-6. **For each milestone, settle these with the owner:**
+6. **For each milestone, propose these from the code (or the agreed design)** and have the
+   owner confirm the milestone as a whole; ask about a single field only where it needs
+   their judgement. Mark each criterion command you have not seen run as unverified:
    - **`areas`:** the files it may change, as exact paths or whole trees (`src/parser/**`),
      relative to the repository root (no leading `/`, no `..`). Keep them narrow: anything
      outside them pauses the run, and a plan listing a file outside them fails its check.
@@ -72,22 +77,31 @@ what to produce.
      - `removes_or_weakens_tests`.
    - **`title`** and **`slice`:** a short name, and the end-to-end path the milestone adds.
    - **`criteria`:** Given/When/Then statements. Prefer kind `cli`, with a shell `command`
-     run from the repository root inside a clean container with no network. Set
+     run from the repository root of a fresh export (no `.git`) in a `python:3.12-slim`
+     container with no network. Nothing else is installed: no third-party packages, no
+     project dependencies, no other toolchains, and none can be fetched. A command that
+     needs more fails every time, after the build as well as before it. If the project
+     needs more, tell the owner before writing criteria: the run needs a custom registry
+     (see step 12) naming an image that has it installed. Set
      `expect_exit` and `expect_stdout_contains` so that the command **fails on the current
      code** and passes only once the milestone works. Set `expect_red = false` only for a
      criterion that guards behaviour that already exists. Use kind `manual` only for what no
      command can check: those criteria wait for the owner's `wf signoff`. Never use kinds
      `http` or `ui`: nothing runs them yet, so they block acceptance.
-   - **`estimate_gbp`:** what you expect the milestone's build to cost.
+   - **`estimate_gbp`:** your estimate of the milestone's build cost. Show it in the
+     summary rather than asking the owner for it.
 7. **Invariants.** Properties every milestone must keep, each written as Given/When/Then with
-   a `command` that exits 0 on every candidate (for example, the existing test suite still
-   passes). A property that can't be a command becomes a manual criterion instead.
+   a `command` that exits 0 on every candidate in that same container (for example, the
+   existing tests still pass, if they need only Python's standard library). A property
+   that can't be a command becomes a manual criterion instead.
 8. **Effects.** For code areas with rules (`effects`: `{area, allow}`, where `allow` ⊆
    fs, db, network, subprocess, env), list what each area may do. An area with no effects
    is pure. A violation pauses the run for the owner. Declare these only where the owner
    wants them enforced.
 9. **Money and cadence.**
-   - **`budget.ceiling_gbp`:** a hard ceiling for the whole run.
+   - **`budget.ceiling_gbp`:** a hard ceiling for the whole run. Propose one from the
+     milestone estimates, with a margin for reviews and re-plans: each build waits
+     until its estimate fits in what is left.
    - **`budget.paid_frontier`:** off unless the owner explicitly wants metered frontier
      models (`enabled = true`, with their own `cap_gbp`).
    - **`approval_level`:**
@@ -116,6 +130,12 @@ what to produce.
     wf start --brief ~/briefs/<name>.json   # shows the scope; type 2 characters to approve
     ```
 
+    If the project needs a custom acceptance image, the owner also needs a copy of
+    agent-workflow's `src/wf/workflow.toml` with `modules.acceptance.config.image` changed
+    to an image `harnessrun`'s Docker can pull. Commands run in it with `bash`, as a
+    non-root user with `HOME=/tmp`, 1 GB of memory and 256 processes. Pass
+    `--registry <file>` to both `wf brief check` and `wf start`.
+
     After approving, Enter carries on with the run; otherwise the timer does. If they
     decline or leave, `wf approve` approves it later. Starting and approving the run are
     the owner's actions, never yours.
@@ -126,8 +146,13 @@ Answer the owner's questions about what happens next from this list. Everything 
 `harnessrun`; check agent-workflow's README.md before going beyond it.
 
 - **Before the first run on a repository:** `harnessrun`'s GitHub login must be able to
-  push to it. A branch ruleset protecting the base branch is recommended (agent-workflow's
-  docs/setup.md, step 5).
+  push to it: under `auth = "gh"` (the owner's own login) that already holds for their
+  repositories; under `auth = "app"` the GitHub App must be installed on it. Add a branch
+  ruleset (agent-workflow's docs/setup.md, step 5) only once the App is set up: it
+  requires the `agent-workflow/acceptance` check, which only the App posts, so under
+  `auth = "gh"` it blocks every merge, the owner's included. Rulesets on private
+  repositories need GitHub Pro or Team. The owner sets it, not you, as it guards against
+  agents.
 - **While it runs:** `wf status [<run>]` shows where each run is. `wf run [<run>]` drives
   one now and shows each step; otherwise the timer (`wf tick`) does.
 - **When it pauses** (a notification on the owner's phone), `wf status` says why. Then:
@@ -148,12 +173,10 @@ The owner gives you a spec they wrote themselves (Markdown, notes, or a filled B
 
 1. Map everything it says onto Brief fields. Keep the owner's wording for `requests`, and
    quote it for the criteria where you can.
-2. List the fields that are still missing or too vague to execute. Typical gaps:
-   - commands for criteria;
-   - capabilities;
-   - areas;
-   - estimates.
-3. Interview **only** about those gaps, with the same one-question rules.
+2. List the fields that are still missing or too vague to execute, such as commands for
+   criteria, capabilities, areas and estimates.
+3. Fill those gaps as steps 6 and 9 say, and interview **only** where the owner's
+   judgement is needed, with the same one-question rules.
 4. Continue at step 11.
 
 ## Rules
