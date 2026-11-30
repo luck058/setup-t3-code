@@ -53,8 +53,16 @@ AGENTS.md override these.
      [--retry-of <call>] [--reconsider-of <call>] [--owner-approved]
    ```
 
-   `call` prints a call id. Exit code 3 means a cap blocks the call: tell the
-   owner, and pass `--owner-approved` only after they say yes.
+   `call` prints a call id. If exit code 3 reports the task or phase cap, ask
+   the owner for more calls. Pass `--owner-approved` on each call covered by
+   that approval. The flag applies to one registration at a time.
+
+   If Claude Code auto mode denies an approved registration, show the owner
+   the denied command and reason. The owner can switch to manual permissions
+   and approve that Bash call once, or use an `ask` rule scoped to the exact
+   command in auto mode. Dispatch only after `record` returns a call id. If
+   registration remains blocked, report the blocked check and leave any gate
+   that requires it pending.
 3. **Write the brief** from the mode's template. Fill every placeholder. Keep
    your opinions, preferences and confidence out of it, and avoid words like
    "confirm", "obviously" or "we already established".
@@ -116,9 +124,9 @@ checker once: in the next round if one is due, otherwise in one focused
 `--reconsider-of` call with only the disputed findings. When the checker or
 the owner accepts the rebuttal, log it against the original call and finding
 with `record dispose ... --outcome rebutted --settled-by checker|owner`. If
-the checker still disagrees, or a cap blocks the reconsideration, stop at
-"ready for you" and give the owner both sides in 2-3 lines each. If the
-rebuttal loses, fix the finding or have the owner accept it, and log that.
+the checker still disagrees, or registration is still blocked after step 2,
+stop at "ready for you" and give the owner both sides in 2-3 lines each. If
+the rebuttal loses, fix the finding or have the owner accept it, and log that.
 
 ## Unavailable checker
 
