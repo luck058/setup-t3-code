@@ -1,0 +1,6 @@
+interface:
+  display_name: "Explain"
+  short_description: "Explain a complex topic simply, for a quick high-level understanding"
+  default_prompt: "Use $explain to give me a quick high-level understanding of this."
+policy:
+  allow_implicit_invocation: false
