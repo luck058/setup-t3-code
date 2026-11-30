@@ -13,7 +13,7 @@ These apply in every project. A project's own AGENTS.md or CLAUDE.md adds to the
 
 ## Docker
 
-- On rootless Docker (`docker context show` prints `rootless`), run containers that mount the workspace as their default root user, not `--user`: container root maps to you, so files keep your ownership.
+- On rootless Docker (`docker info` lists `rootless` under Security Options), run containers that mount the workspace as their default root user, not `--user`: container root maps to you, so files keep your ownership.
 - Publish ports on `127.0.0.1` only; pass `--rm` to throwaway containers.
 - Never mount `~/.ssh`, `~/.claude`, `~/.codex` or `~/.t3`, and never pass `--cgroup-parent` or `--security-opt no-new-privileges=false`.
 - Check `docker info` for memory and CPU limits before heavy builds or parallel containers.
