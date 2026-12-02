@@ -168,6 +168,13 @@ first) and answer from it; its header says when it was written. If the file or t
 missing, ask the owner to paste the output of `wf status <run>`. Never guess from `wf`'s
 source what a run is doing, and never approve, resume or stop anything yourself.
 
+When that text asks you to fix the Brief (a milestone failed every attempt), edit the Brief
+file it names, usually in `/srv/wf-briefs`: change what the failure shows is wrong, such as a
+check that asks for the wrong thing or a milestone that asks too much at once. Tell the owner
+what you changed and why, then hand back the two commands the text gives: `wf stop <run>`,
+then `wf start --brief <file>`. A run from before `wf` kept the file's path shows
+`wf start --brief FILE` instead: ask the owner which Brief it was before changing one.
+
 Before a first run on a repository, `harnessrun`'s GitHub login must be able to push to it:
 under `auth = "gh"` (the owner's own login) that already holds for their repositories;
 under `auth = "app"` the GitHub App must be installed on it. A branch ruleset
