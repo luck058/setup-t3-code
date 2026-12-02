@@ -78,9 +78,9 @@ what to produce.
    - **`title`** and **`slice`:** a short name, and the end-to-end path the milestone adds.
    - **`criteria`:** Given/When/Then statements. Prefer kind `cli`, with a shell `command`
      run from the repository root of a fresh export (no `.git`) in a container with no
-     network: `python:3.12-slim` unless the Brief sets `acceptance_image`. In that default
-     nothing else is installed: no third-party packages, no
-     project dependencies, no other toolchains, and none can be fetched. A command that
+     network: wf's own image (Python 3.12 and pytest) unless the Brief sets
+     `acceptance_image`. In that default nothing else is installed: no other third-party
+     packages, no project dependencies, no other toolchains, and none can be fetched. A command that
      needs more fails every time, after the build as well as before it. If the project
      needs more, propose an `acceptance_image` that has it (step 9). Set
      `expect_exit` and `expect_stdout_contains` so that the command **fails on the current
@@ -92,7 +92,8 @@ what to produce.
      summary rather than asking the owner for it.
 7. **Invariants.** Properties every milestone must keep, each written as Given/When/Then with
    a `command` that exits 0 on every candidate in that same container (for example, the
-   existing tests still pass, if the image has what they need). A property
+   existing tests still pass: `python3 -m pytest -q`, which also runs the tests the agents
+   write; `unittest discover` would skip them, and `wf brief check` warns about it). A property
    that can't be a command becomes a manual criterion instead.
 8. **Effects.** For code areas with rules (`effects`: `{area, allow}`, where `allow` ⊆
    fs, db, network, subprocess, env), list what each area may do. An area with no effects
@@ -104,7 +105,7 @@ what to produce.
      until its estimate fits in what is left.
    - **`budget.paid_frontier`:** off unless the owner explicitly wants metered frontier
      models (`enabled = true`, with their own `cap_gbp`).
-   - **`acceptance_image`:** only when the project needs more than Python 3.12 alone. A
+   - **`acceptance_image`:** only when the project needs more than Python 3.12 and pytest. A
      public image gives a toolchain; project dependencies need an image built with them.
      `wf` pulls an image only when it is pinned by digest (`node:22-slim@sha256:…`; look
      the digest up, never guess it); otherwise the owner builds it as `harnessrun`
@@ -119,7 +120,7 @@ what to produce.
 11. **Write and check the Brief.** Write it as JSON to `/srv/wf-briefs/<name>.json`
     (`<name>` in lowercase letters, digits and hyphens), where `harnessrun` can read it,
     and `chmod 640` it; if that folder does not exist, write it outside the target
-    repository. Never commit it. Ids of milestones, criteria and
+    repository for now and tell the owner step 12 needs the folder. Never commit it. Ids of milestones, criteria and
     invariants must be unique across all three. Validate it:
 
     ```bash
@@ -131,46 +132,57 @@ what to produce.
     every problem it reports. Then show the owner a short summary: the milestones, what each
     may do, its criteria, the invariants, the budget, any acceptance image, and the
     approval level.
-12. **Hand back.** Give the owner this command, run as `harnessrun` over SSH at a terminal:
+12. **Hand back.** First check, yourself:
+    - `wf brief check` printed `ok` and no `warning:` line;
+    - `/srv/wf-briefs/<name>.json` exists. If the folder is missing, the owner re-runs
+      agent-workflow's `setup.sh` from their admin account, which makes it; do not work
+      around it.
 
-    ```bash
-    wf start --brief /srv/wf-briefs/<name>.json   # shows the scope; type 2 characters
-    ```
+    Then give the owner this checklist, to follow as `harnessrun` in an SSH session (a
+    terminal: approving needs one), with what each step does:
 
-    If `/srv/wf-briefs` does not exist (agent-workflow's `setup.sh` makes it), the owner
-    pastes the Brief instead: `mkdir -p ~/briefs && cat > ~/briefs/<name>.json`, then
-    Ctrl-D, and starts that file.
+    1. `wf start --brief /srv/wf-briefs/<name>.json` reads the Brief and clones the
+       repository, saying what it is doing (up to a minute or two). Then it shows the scope:
+       the milestones, every check's command, the budget, and what approving commits to.
+    2. **Type the 2 characters it asks for** to approve. That lets the run plan, build and
+       open one PR per milestone on its own, spending up to the Brief's ceiling without
+       asking. It stops and notifies them whenever something needs their judgement.
+       Anything else declines; `wf approve <run>` approves later.
+    3. **"Carry on with the run now? [Y/n]"**: Enter drives the run in that terminal,
+       showing each step (a build can take half an hour; Ctrl-C leaves it to the timer).
+       `n` leaves it; the line above the question says what moves it on then (the timer,
+       if one is installed, or `wf run <run>`).
+    4. **Following it:** `wf status` lists the runs; `wf watch <run>` follows one live.
+    5. **When a notification arrives**, it holds the same text as `wf status <run>`: what
+       happened, what the run needs, and what each command would do. Do what its "Now" asks;
+       when it says the run resumes by itself, there is nothing to do.
 
-    After approving, Enter carries on with the run; otherwise the timer does. If they
-    decline or leave, `wf approve` approves it later. Starting and approving the run are
-    the owner's actions, never yours.
+    Starting and approving the run are the owner's actions, never yours.
 
-## The owner's side of a run
+## Answering questions about a run
 
-Answer the owner's questions about what happens next from this list. Everything runs as
-`harnessrun`; check agent-workflow's README.md before going beyond it.
+`harnessrun`'s `wf` copies each run's `wf status <run>` text to `/srv/wf-runs/<run>.txt`,
+which you can read and never write. When the owner asks what a run is doing, why it
+stopped or what to type next, read that file (`ls -t /srv/wf-runs` lists the runs, newest
+first) and answer from it; its header says when it was written. If the file or the folder is
+missing, ask the owner to paste the output of `wf status <run>`. Never guess from `wf`'s
+source what a run is doing, and never approve, resume or stop anything yourself.
 
-- **Before the first run on a repository:** `harnessrun`'s GitHub login must be able to
-  push to it: under `auth = "gh"` (the owner's own login) that already holds for their
-  repositories; under `auth = "app"` the GitHub App must be installed on it. Add a branch
-  ruleset (agent-workflow's docs/setup.md, step 5) only once the App is set up: it
-  requires the `agent-workflow/acceptance` check, which only the App posts, so under
-  `auth = "gh"` it blocks every merge, the owner's included. Rulesets on private
-  repositories need GitHub Pro or Team. The owner sets it, not you, as it guards against
-  agents.
-- **While it runs:** `wf status [<run>]` shows where each run is. `wf run [<run>]` drives
-  one now and shows each step; otherwise the timer (`wf tick`) does.
-- **When it pauses** (a notification on the owner's phone), `wf status` says why. Then:
-  - `wf approve --plan` approves a waiting plan (every plan at level `milestone`, or one
-    a review blocked);
-  - `wf resume <run>` carries on after a pause (`--replan` plans the milestone again);
-  - `wf stop <run>` abandons the run.
-- **The PRs:** one per milestone, each stacked on the one before. Read the risk summary at
-  the top; a red `agent-workflow/advisory` status means something needs inspecting. A PR
-  with a manual criterion stays a draft until `wf signoff <run> <criterion> pass|fail`. A
-  PR comment asks for changes; the next tick picks it up. The owner merges, bottom of the
-  stack first; `wf` never merges.
-- **Money:** `wf budget show <run>`.
+When that text asks you to fix the Brief (a milestone failed every attempt), edit the Brief
+file it names, usually in `/srv/wf-briefs`: change what the failure shows is wrong, such as a
+check that asks for the wrong thing or a milestone that asks too much at once. Tell the owner
+what you changed and why, then hand back the two commands the text gives: `wf stop <run>`,
+then `wf start --brief <file>`. A run from before `wf` kept the file's path shows
+`wf start --brief FILE` instead: ask the owner which Brief it was before changing one.
+
+Before a first run on a repository, `harnessrun`'s GitHub login must be able to push to it:
+under `auth = "gh"` (the owner's own login) that already holds for their repositories;
+under `auth = "app"` the GitHub App must be installed on it. A branch ruleset
+(agent-workflow's docs/setup.md, step 5) comes only once the App is set up: it requires a
+check only the App posts, so under `auth = "gh"` it blocks every merge. The owner sets it,
+not you. The PRs are stacked, one per milestone; the owner merges them bottom-up, and `wf`
+never merges. A red `agent-workflow/advisory` status on a PR means something needs
+inspecting, and a PR comment asks for changes (the next tick picks it up).
 
 ## Import mode
 
