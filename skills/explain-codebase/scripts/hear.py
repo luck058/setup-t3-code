@@ -70,9 +70,28 @@ def main() -> None:
                    else min(abs(mid - steps[i]["start"]), abs(mid - steps[i]["end"])))
         buckets[best].append(w)
 
+    # Compare with the written text. The voice says a lexicon entry's spoken form, and the
+    # transcriber may write either form back, so map spoken forms in what was heard to
+    # their written forms first.
+    lex = sorted((info.get("lexicon") or {}).items(), key=lambda kv: -len(kv[1]))
+
+    def loose(t: str) -> str:
+        # "tom-el" also matches "tom el" and "tomel"; a short written form like "wf" also "w f" / "W.F."
+        parts = [re.escape(x) for x in re.split(r"[\s\-]+", t) if x]
+        if len(parts) == 1 and len(t) <= 5 and t.isalnum():
+            parts = [re.escape(c) for c in t]
+        return r"[\s\-.]*".join(parts)
+
+    def unlex(t: str) -> str:
+        t = re.sub(r"\s+", " ", t)
+        for written, say in lex:
+            for form in (say, written):
+                t = re.sub(r"(?i)(?<![\w])" + loose(form) + r"(?![\w])", written, t)
+        return t
+
     rows = []
     for i, st in enumerate(steps):
-        want, got = words(st["say"]), words(" ".join(buckets[i]))
+        want, got = words(unlex(st.get("text", st["say"]))), words(unlex(" ".join(buckets[i])))
         sm = difflib.SequenceMatcher(a=want, b=got, autojunk=False)
         diffs = []
         for op, a1, a2, b1, b2 in sm.get_opcodes():
@@ -86,7 +105,7 @@ def main() -> None:
     for ratio, i, st, diffs in rows:
         t = st["start"]
         print(f"\nstep {i + 1} at {int(t) // 60}:{int(t) % 60:02d} (match {ratio:.2f})")
-        print(f"  said:  {st['say']}")
+        print(f"  text:  {st.get('text', st['say'])}")
         for d in diffs:
             print(f"  heard: {d}")
 

@@ -51,7 +51,8 @@ main{display:grid;grid-template-columns:minmax(0,1.45fr) minmax(0,1fr);min-heigh
 .code .hd{display:flex;justify-content:space-between;gap:8px;padding:8px 12px;font-size:13px;border-bottom:1px solid var(--plane2)}
 .code .hd a{color:inherit}
 .code pre{margin:0;padding:8px 0;overflow:auto;max-height:52vh;font:13px/1.55 "IBM Plex Mono",ui-monospace,monospace}
-.ln{display:flex;padding:0 12px 0 0;white-space:pre}
+.ln{display:flex;padding:0 12px 0 0}
+.ln code{flex:1;white-space:pre-wrap;overflow-wrap:anywhere;padding-left:2ch;text-indent:-2ch}
 .ln .n{flex:none;width:4.2em;text-align:right;padding-right:12px;color:var(--mute);user-select:none}
 .ln.mk{background:var(--mark)}
 .ln.mk .n{color:var(--ink);font-weight:500}
@@ -352,7 +353,9 @@ function paint(vis, focus) {
     const kids = g.nodes.filter(n => n.group === el.dataset.id);
     el.classList.toggle('hid', !kids.some(n => shown(n.id)));
   });
-  const b = $('board'), first = cur.svg.querySelector('.node.hot, .edge.hot');
+  // Scroll to the step's main subject: the first id in its focus list.
+  cur.focus = [...hot];
+  const b = $('board'), first = cur.focus.length ? cur.svg.querySelector(`[data-id="${CSS.escape(cur.focus[0])}"]:is(.node,.edge)`) : null;
   if (b.classList.contains('tall') && first) {
     const r = first.getBoundingClientRect(), br = b.getBoundingClientRect();
     if (r.top < br.top + 8 || r.bottom > br.bottom - 8)
@@ -371,7 +374,13 @@ function moveToken(m) {
   g.innerHTML = `<rect x="${-w / 2}" y="-11" width="${w}" height="22" rx="11"/><text y="4.5" text-anchor="middle">${esc(m.token)}</text>`;
   cur.svg.appendChild(g);
   const len = path.getTotalLength(), place = f => { const p = path.getPointAtLength(len * f); g.setAttribute('transform', `translate(${p.x} ${p.y})`); };
-  if (reduced) { place(0.5); return; }
+  if (reduced) {
+    // Rest where the token covers no arrow label.
+    const labels = [...cur.svg.querySelectorAll('.edge:not(.hid) .lb rect, .node:not(.hid) rect, .g-group:not(.hid) text')].map(r => r.getBoundingClientRect());
+    const clear = () => { const t = g.getBoundingClientRect(); return !labels.some(l => rectsOverlap(t, l)); };
+    for (const f of [0.8, 0.2, 0.65, 0.35, 0.9, 0.1, 0.5]) { place(f); if (clear()) break; }
+    return;
+  }
   const t0 = performance.now(), dur = 1500;
   const tick = now => {
     const f = Math.min(1, (now - t0) / dur);
@@ -598,6 +607,14 @@ window.__explainer = {
   hasCode: i => !!steps[i].code,
   openCode: () => { $('codebtn').click(); },
   closeCode: () => $('code').classList.remove('open'),
+  offscreen: () => {
+    const id = (cur.focus || [])[0];
+    const el = id && cur.svg && cur.svg.querySelector(`[data-id="${CSS.escape(id)}"]:is(.node,.edge)`);
+    if (!el) return null;
+    const r = (el.querySelector('rect') || el).getBoundingClientRect(), b = $('board').getBoundingClientRect();
+    const visible = Math.min(r.bottom, b.bottom) - Math.max(r.top, b.top);
+    return visible < Math.min(r.height, 20) ? id : null;
+  },
   minFont: () => {
     if (!cur.svg) return null;
     let min = Infinity;
@@ -610,6 +627,7 @@ window.__explainer = {
     cur.svg.querySelectorAll('.node:not(.hid) rect').forEach(r => items.push(['node ' + r.parentNode.dataset.id, r.getBoundingClientRect()]));
     cur.svg.querySelectorAll('.edge:not(.hid) .lb rect').forEach(r => items.push(['label of edge ' + r.closest('.edge').dataset.id, r.getBoundingClientRect()]));
     cur.svg.querySelectorAll('.g-group:not(.hid) text').forEach(t => items.push(['title of group ' + t.parentNode.dataset.id, t.getBoundingClientRect()]));
+    cur.svg.querySelectorAll('.tok').forEach(t => items.push(['moving token', t.getBoundingClientRect()]));
     const out = [];
     for (let i = 0; i < items.length; i++) for (let j = i + 1; j < items.length; j++) {
       if (items[i][0].startsWith('node') && items[j][0].startsWith('node')) { if (rectsOverlap(items[i][1], items[j][1])) out.push(items[i][0] + ' / ' + items[j][0]); continue; }

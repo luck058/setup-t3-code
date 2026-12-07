@@ -48,15 +48,33 @@ the same order: purpose, the path through, the failures.
   - Do not guess what code does from its name. Read it.
 - **Plain, direct sentences.** No filler ("it's worth noting"), no hedging,
   no hype.
-- **Be precise about what each part does.** A part that checks a document is
-  not a part that writes it. Explain what the code does, not what the project
-  hopes it does. Most audit failures come from overstating a part's role.
+- **Claim only what you have read.** In the first test, 53 of 126 claims
+  failed the audit. The usual causes:
+  - crediting a part with another part's work (a part that checks a
+    document does not write it);
+  - stating a number or schedule that the code makes optional;
+  - "only" or "always" where the code has a condition;
+  - an incomplete list presented as complete.
+
+  Describe the normal case plainly. When a condition matters, name it ("if
+  you set up the timer"). Leave out the rare exceptions rather than piling
+  qualifiers on.
+- **Say less.** Every sentence is a claim someone must check. A page with
+  fewer, plainer claims is clearer and passes its audit faster.
 
 ## Diagrams
 
-- **One overview** of 6-12 boxes, used by most chapters, so the reader
-  learns one picture. Add a chapter diagram (at most 9 boxes) only when a
-  stage has inner parts worth seeing. Never draw more than 16 boxes.
+- **One overview** of 6-9 boxes, used by most chapters, so the reader learns
+  one picture. Add a chapter diagram (at most 7 boxes) only when a stage has
+  inner parts worth seeing. The build refuses more than 12.
+- **The text must stay readable** (`shoot.py` fails it below 9px on screen).
+  What shrinks a drawing:
+  - long chains, where every labelled arrow in a row adds height;
+  - shaded groups, which add padding;
+  - long labels.
+
+  A 12-box overview drawn as one tall chain failed on both laptop and phone in
+  the first test. A 9-box one passed.
 - **Name each box** for the part ("Driver", "Planning"), with a `sub` of a
   few words saying what it does. Mark things outside the codebase as
   `external` and people as `person`.
@@ -66,7 +84,8 @@ the same order: purpose, the path through, the failures.
   narration talks about. Twelve arrows on the screen at once is a lot.
 - **Focus** what the step talks about. Nearly every step should focus a box or
   arrow, because a highlight that follows the voice is what makes narration
-  work.
+  work. Put the main subject first in `focus`; on a phone the drawing scrolls
+  to it. Focus one or two things, not a spread of them.
 - **`move`** only when something travels (a document, a request, a result),
   with a 1-3 word token naming it. Leave it out of most steps.
 

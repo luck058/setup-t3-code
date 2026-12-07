@@ -37,7 +37,9 @@ CACHE = Path(os.environ.get("EXPLAIN_CACHE", Path.home() / ".cache/explain-codeb
 VOICE = CACHE / "voices/en_US-lessac-high.onnx"
 KINDS = ("calls", "hands", "reads", "writes", "alerts")
 NODE_KINDS = ("code", "external", "person")
-SIZES = {"function": (0.5, 3), "feature": (3, 6), "codebase": (6, 11)}  # minutes
+# size: (min minutes, max minutes, max steps). Over the maximum fails the build: a longer page
+# means more claims to get wrong and a longer audit. Cut detail rather than stretch.
+SIZES = {"function": (0.5, 3, 12), "feature": (2, 6, 28), "codebase": (5, 9, 45)}
 STEP_GAP, CHAPTER_GAP = 0.45, 1.1
 
 problems: list[str] = []
@@ -80,13 +82,13 @@ def ids(v, where: str) -> list[str]:
 
 
 def check_spec(spec: dict) -> None:
-    keys(spec, "spec", ("title", "repo", "map", "diagrams", "chapters"),
-         ("summary", "format", "size", "lexicon", "glossary"))
+    keys(spec, "spec", ("title", "repo", "map", "size", "diagrams", "chapters"),
+         ("summary", "format", "lexicon", "glossary"))
     text(spec.get("title"), "title")
     if spec.get("format", "narrated") not in ("narrated", "steps"):
         bad(f"format: '{spec.get('format')}' not one of narrated, steps")
-    if spec.get("size") is not None and spec["size"] not in SIZES:
-        bad(f"size: '{spec['size']}' not one of {', '.join(SIZES)}")
+    if spec.get("size") not in SIZES:
+        bad(f"size: '{spec.get('size')}' not one of {', '.join(SIZES)}")
     for name in ("lexicon", "glossary"):
         m = spec.get(name) or {}
         if not isinstance(m, dict) or not all(isinstance(k, str) and isinstance(v, str) and v.strip() for k, v in m.items()):
@@ -120,8 +122,8 @@ def check_spec(spec: dict) -> None:
                 bad(f"{nw}.sub: {len(n['sub'])} characters; keep it under 60 (a few words)")
             if n.get("ref") is not None:
                 check_ref(n["ref"], f"{nw}.ref")
-        if len(seen) > 16:
-            bad(f"{w}: {len(seen)} boxes; at most 16 (split it, or leave detail to a chapter diagram)")
+        if len(seen) > 12:
+            bad(f"{w}: {len(seen)} boxes; at most 12 (aim for 6-9; split it, or leave detail to a chapter diagram)")
         for i, e in enumerate(g.get("edges") or []):
             ew = f"{w}.edges[{i}]"
             if not keys(e, ew, ("id", "from", "to", "kind", "label"), ("ref",)):
@@ -150,6 +152,9 @@ def check_spec(spec: dict) -> None:
     if not isinstance(chapters, list) or not chapters:
         bad("chapters: expected at least one chapter")
         return
+    n_steps = sum(len(ch.get("steps") or []) for ch in chapters if isinstance(ch, dict))
+    if spec.get("size") in SIZES and n_steps > SIZES[spec["size"]][2]:
+        bad(f"{n_steps} steps; at most {SIZES[spec['size']][2]} for size '{spec['size']}'. Cut detail: fewer steps make fewer claims to get wrong")
     for ci, ch in enumerate(chapters):
         cw = f"chapters[{ci}]"
         if not keys(ch, cw, ("title", "diagram", "steps"), ()):
@@ -163,10 +168,18 @@ def check_spec(spec: dict) -> None:
         if not isinstance(ch["steps"], list) or not ch["steps"]:
             bad(f"{cw}.steps: expected at least one step")
             continue
+        uses_show = any(isinstance(s, dict) and s.get("show") for s in ch["steps"])
+        shown: set = set()
+        ends = {e.get("id"): (e.get("from"), e.get("to")) for e in g.get("edges") or []}
+        visible = lambda x: not uses_show or (x in shown and all(n in shown for n in ends.get(x, ())))
         for si, s in enumerate(ch["steps"]):
             sw = f"{cw}.steps[{si}]"
             if not keys(s, sw, ("say",), ("framing", "show", "focus", "move", "code", "refs")):
                 continue
+            shown |= set(ids(s.get("show"), f"{sw}.show"))
+            for x in ids(s.get("focus"), f"{sw}.focus") + ([s["move"]["edge"]] if isinstance(s.get("move"), dict) and "edge" in s["move"] else []):
+                if x in known and not visible(x):
+                    bad(f"{sw}: '{x}' is highlighted but not shown yet in this chapter; add it (and an arrow's two boxes) to show")
             text(s.get("say"), f"{sw}.say")
             for k in ("show", "focus"):
                 for x in ids(s.get(k), f"{sw}.{k}"):
@@ -352,7 +365,7 @@ def main() -> None:
                             bad(f"{w}.code.mark: {m!r} is not on any of the {len(cc['lines'])} lines shown from {cc['file']}:{cc['line']}")
                         marks += hit
                     st["code"] = {"id": sid, "mark": sorted(set(marks))}
-                    st["_cites"].append(cc)
+                    st["_cites"].append({**cc, "mark": set(marks)})
             for ri, r in enumerate(s.get("refs") or []):
                 cc = cite(r, f"{w}.refs[{ri}]")
                 if cc:
@@ -399,7 +412,7 @@ def main() -> None:
                 pcm += synth(voice, say)
                 st["end"] = round(t(), 3)
                 pcm += silence(STEP_GAP)
-                spoken_steps.append({"start": st["start"], "end": st["end"], "say": say})
+                spoken_steps.append({"start": st["start"], "end": st["end"], "say": say, "text": st["text"]})
         duration = round(t(), 3)
         tmp = folder / ".narration.wav"
         with wave.open(str(tmp), "wb") as wv:
@@ -412,10 +425,12 @@ def main() -> None:
         tmp.unlink()
 
     minutes = duration / 60 if duration else words / 190
-    if spec.get("size"):
-        lo, hi = SIZES[spec["size"]]
-        if not lo <= minutes <= hi:
-            warnings.append(f"length {minutes:.1f} min is outside {lo}-{hi} min for size '{spec['size']}'")
+    lo, hi, _ = SIZES[spec["size"]]
+    if minutes > hi:
+        bad(f"length {minutes:.1f} min is over the {hi} min limit for size '{spec['size']}'; cut steps or detail")
+        fail()
+    if minutes < lo:
+        warnings.append(f"length {minutes:.1f} min is under {lo} min for size '{spec['size']}'")
 
     # the page
     strip = lambda d: {k: v for k, v in d.items() if not k.startswith("_")}
@@ -445,7 +460,7 @@ def main() -> None:
             "steps": sum(len(c["steps"]) for c in chapters), "chapters": len(chapters),
             "claims_sha256": claims_hash,
             "page_sha256": hashlib.sha256(b"".join((out / n).read_bytes() for n in sorted(os.listdir(out)))).hexdigest(),
-            "spoken": spoken_steps,
+            "spoken": spoken_steps, "lexicon": lexicon,
             "publish": sorted(p.name for p in out.iterdir())}
     (folder / "build.json").write_text(json.dumps(info, indent=1))
 
@@ -467,12 +482,13 @@ def claims_md(spec, diagrams, chapters, glossary, repo) -> str:
          f"Repository {repo.path} at {at}. Read files with `git show {repo.commit}:<path>`." if not repo.working_tree
          else f"Repository {repo.path}, working tree.",
          "Check every numbered claim against the code. Cited excerpts are given; an",
-         "uncited claim must be checked by searching the code. A claim is wrong if it",
-         "says more, less or something different from what the code does.", ""]
+         "uncited claim must be checked by searching the code. Highlighted lines (») must",
+         "be the lines the claim is about.", ""]
 
     def excerpt(c):
-        return [f"  cited: {c['file']}:{c['line']}-{c['end']}", "  ```",
-                *[f"  {c['line'] + i:5d}  {l}" for i, l in enumerate(c["lines"])], "  ```"]
+        mk = c.get("mark") or set()
+        return [f"  cited: {c['file']}:{c['line']}-{c['end']}" + ("  (» = highlighted on the page)" if mk else ""), "  ```",
+                *[f"  {'»' if c['line'] + i in mk else ' '}{c['line'] + i:5d}  {l}" for i, l in enumerate(c["lines"])], "  ```"]
 
     L += ["## Page", "", f"- P1 Title: {spec['title']}"] + ([f"- P2 Summary: {spec['summary']}"] if spec.get("summary") else []) + [""]
     if glossary:
@@ -499,9 +515,15 @@ def claims_md(spec, diagrams, chapters, glossary, repo) -> str:
                 L += excerpt(e["_cite"])
         L += [""]
     for ci, c in enumerate(chapters, 1):
-        L += [f"## Chapter {ci}: {c['title']}", ""]
+        L += [f"## Chapter {ci}", "", f"- C{ci} Chapter title: {c['title']}"]
+        lab = {n["id"]: n["label"] for n in diagrams[c["diagram"]]["nodes"]}
+        arrows = {e["id"]: e for e in diagrams[c["diagram"]]["edges"]}
         for si, s in enumerate(c["steps"], 1):
-            L += [f"- S{ci}.{si}{' (framing)' if s['framing'] else ''} {s['text']}"]
+            mv = ""
+            if s.get("move"):
+                e = arrows[s["move"]["edge"]]
+                mv = f" [On screen: a token labelled \"{s['move']['token']}\" travels {lab[e['from']]} --{e['label']}--> {lab[e['to']]}]"
+            L += [f"- S{ci}.{si}{' (framing)' if s['framing'] else ''} {s['text']}{mv}"]
             for cc in s["_cites"]:
                 L += excerpt(cc)
         L += [""]

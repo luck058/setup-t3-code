@@ -6,9 +6,12 @@ Serves out/ on 127.0.0.1 with the artifact viewer's content security policy, ope
 it in Chromium at laptop (1280x860) and phone (390x844) size, and visits every
 step and the map. Fails (exit 1) on: a console error or blocked load, a page
 wider than the screen, diagram labels or boxes on top of each other, diagram
-text too small to read, a phone code sheet that does not open, or (narrated)
+text too small to read, a highlighted box scrolled out of sight, a phone code
+sheet that does not open, or (narrated)
 audio that does not load, does not play, or differs from the timeline by more
-than 0.5 s. Screenshots go to FOLDER/shots/: look at every one.
+than 0.5 s. Screenshots go to FOLDER/shots/: one full-size per chapter and
+size, contact sheets of every step (*-sheet*.png), and on the phone every
+code step with its code open (phone-code-sheet*.png). Look at every one.
 """
 
 from __future__ import annotations
@@ -33,6 +36,28 @@ CSP = ("default-src 'none'; "
        "img-src 'self' data: blob:; media-src 'self' data: blob:; connect-src 'self'")
 MIN_FONT = 9.0     # px on screen, diagram text
 SIZES = {"laptop": {"width": 1280, "height": 860}, "phone": {"width": 390, "height": 844}}
+
+
+def sheets(browser, name: str, thumbs: list[tuple[int, bytes]], shots: Path, big: bool = False) -> list[str]:
+    """Every step on contact sheets, 12 to a sheet, so every step gets looked at. Code
+    sheets (big) are 4 to a row at a size where the code can be read."""
+    import base64
+    cols, w = (3, 420) if name == "laptop" else (4, 390) if big else (6, 200)
+    out = []
+    page = browser.new_page(viewport={"width": cols * (w + 8) + 8, "height": 400})
+    for k in range(0, len(thumbs), 12):
+        cells = "".join(
+            f'<figure><img src="data:image/png;base64,{base64.b64encode(png).decode()}"><figcaption>step {i}</figcaption></figure>'
+            for i, png in thumbs[k:k + 12])
+        page.set_content(f"""<style>body{{margin:0;padding:4px;background:#888;display:grid;
+            grid-template-columns:repeat({cols},{w}px);gap:8px;font:600 15px system-ui}}
+            figure{{margin:0;position:relative}}img{{width:{w}px;display:block;border:1px solid #333}}
+            figcaption{{position:absolute;top:4px;left:4px;background:#ffe600;padding:1px 6px}}</style>{cells}""")
+        path = shots / f"{name}-sheet{k // 12 + 1}.png"
+        page.screenshot(path=str(path), full_page=True)
+        out.append(str(path))
+    page.close()
+    return out
 
 
 class Handler(http.server.SimpleHTTPRequestHandler):
@@ -91,8 +116,12 @@ def main() -> None:
                     fails.append(f"{name} {where}: overlapping: {'; '.join(ov[:4])}{' …' if len(ov) > 4 else ''}")
                 mf = page.evaluate("__explainer.minFont()")
                 if mf is not None and mf < MIN_FONT:
-                    fails.append(f"{name} {where}: diagram text is {mf:.1f}px tall on screen (min {MIN_FONT}); "
-                                 "use fewer boxes or shorter labels in this diagram")
+                    fails.append(f"{name} {where}: diagram text is {mf:.2f}px tall on screen (min {MIN_FONT}); "
+                                 "use fewer boxes, fewer labelled arrows in a row, or shorter labels in this diagram")
+                off = page.evaluate("__explainer.offscreen()")
+                if off:
+                    fails.append(f"{name} {where}: the highlighted {off} is outside the visible diagram; "
+                                 "focus fewer things, or put the step's main subject first in focus")
 
             # cover
             page.goto(base + "?v=cover")
@@ -101,6 +130,8 @@ def main() -> None:
             shot("0-cover")
             overflow("cover")
 
+            thumbs: list[tuple[int, bytes]] = []
+            code_thumbs: list[tuple[int, bytes]] = []
             # every step, in read mode (a new query string forces a fresh load)
             page.goto(base + "?v=read#read")
             page.evaluate("__explainer.ready")
@@ -126,11 +157,11 @@ def main() -> None:
                     if h < 80:
                         fails.append(f"{name} {where}: code sheet did not open")
                     overflow(where + " (code open)")
-                    if i in mids:
-                        shot(f"step{i + 1:02d}-code")
+                    code_thumbs.append((i + 1, page.screenshot()))
                     page.evaluate("__explainer.closeCode()")
                 if i in mids:
                     shot(f"step{i + 1:02d}")
+                thumbs.append((i + 1, page.screenshot()))
 
             # map
             page.goto(base + "?v=map#map")
@@ -171,6 +202,8 @@ def main() -> None:
                 shot("watch")
             if errors:
                 fails += [f"{name}: console: {e}" for e in dict.fromkeys(errors)]
+            taken += sheets(browser, name, thumbs, shots)
+            taken += sheets(browser, name + "-code", code_thumbs, shots, big=True)
             notes.append(f"{name}: {n} steps checked; diagram direction at last step {page.evaluate('__explainer.state().dir')}")
             ctx.close()
         browser.close()

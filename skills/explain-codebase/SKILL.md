@@ -36,51 +36,73 @@ file). `PY` is `~/.cache/explain-codebase/venv/bin/python`.
 
 1. **Scope.** Work out what to explain: the whole repo (the default when the
    user is in one), a feature, or a function. Ask only if the target is truly
-   unclear. Set `size` to `codebase` (6-10 minutes), `feature` (3-6) or
-   `function` (under 3). Make a folder outside the repo:
-   `~/explanations/<repo>-<topic>-<YYYYMMDD>/`.
+   unclear. Set `size`:
+
+   | size | length | at most |
+   |---|---|---|
+   | `codebase` | 5-9 minutes | 45 steps |
+   | `feature` | 2-6 minutes | 28 steps |
+   | `function` | under 3 minutes | 12 steps |
+
+   The build fails above these limits. A shorter page has fewer claims to get
+   wrong, so cut detail rather than squeeze it in. Make a folder outside the
+   repo: `~/explanations/<repo>-<topic>-<YYYYMMDD>/`.
 2. **Tools.** Run `scripts/setup.sh`. The first run downloads about 1.6 GB into
-   `~/.cache/explain-codebase`. After that it returns at once.
+   `~/.cache/explain-codebase`. After that it returns at once. Then read
+   `reference/writing.md`: it holds the writing and diagram rules the owner
+   asked for, and the shape of the page.
 3. **Read the code** with a budget. Start from the README and architecture
    docs, then the entry points. Pick **one real operation** the reader would
    recognise, such as a command they type or a request that arrives. Trace it
    through the code, reading the files it passes through. Do not read the whole
    repo. Note down:
-   - the 5-12 parts that matter;
+   - the 6-9 parts that matter;
    - how they connect (who calls, hands over, reads, writes or notifies whom);
    - the internal terms a newcomer would trip on;
    - what happens when the operation fails.
-4. **Outline** the chapters, following the shape in
-   `reference/writing.md`. Read that file now: it holds the writing and diagram
-   rules the owner asked for.
-5. **Write `spec.yaml`** in the folder, following `reference/spec.md`. A small
-   complete example is `examples/tiny/spec.yaml`. Every step that says
-   something about the code cites it, with `code` (shown on screen) or `refs`
-   (used only for checking).
+
+   Write down only what you have read in the code, not what names suggest.
+4. **Outline** the chapters, following the shape in `writing.md`.
+5. **Write `spec.yaml`** in the folder, following `reference/spec.md` (read
+   its YAML tips). A small complete example is `examples/tiny/spec.yaml`.
+   Every step that says something about the code cites it, with `code` (shown
+   on screen) or `refs` (used only for checking).
 6. **Build:** `PY scripts/build.py <folder>/spec.yaml`. It lists the problems it
    finds: first the spec's shape, then the code anchors. Fix them and rebuild
    until it passes. Read its warnings too.
 7. **Check the page:** `PY scripts/shoot.py <folder>`. It visits every step at
    laptop and phone size under the publishing site's security rules. Fix every
-   failure. Then open **every** screenshot in `<folder>/shots/` and look at it.
-   Look for crowded or misleading drawings, arrows whose meaning isn't obvious,
-   text that is hard to read, and steps where the highlight is on the wrong
-   thing. Fix what you see in the spec, rebuild, and run it again.
+   failure. Then look at **every** image in `<folder>/shots/`: one full-size
+   screenshot per chapter and size, and contact sheets showing every step.
+   Look for:
+   - crowded or misleading drawings;
+   - arrows whose meaning isn't obvious;
+   - text that is hard to read;
+   - a highlight on the wrong thing;
+   - a marked code line that is not the one the step talks about.
+
+   Fix what you see in the spec, rebuild, and run it again.
 8. **Listen** (narrated only): `PY scripts/hear.py <folder>`. It lists every
    word the transcriber heard differently. Some are transcriber errors. For
    real mispronunciations, such as names, abbreviations and code identifiers,
    add a `lexicon` entry giving the spoken form. Rebuild, then run `shoot.py`
    again.
-9. **Audit the claims** of this final build. Have an independent model check
-   every claim in `<folder>/claims.md` against the code (see "Claims audit"
-   below).
-   1. Fix each claim that comes back wrong or unclear, then rebuild and run
-      `shoot.py` again.
-   2. If `claims.md` changed, send only the changed claims back for checking
-      (compare a copy of the audited file with the new one).
-   3. When nothing wrong is left, record it:
-      `PY scripts/gate.py audited <folder> --by "<auditor model>" --checked <N> --fixed <N>`.
-10. **Publish.** First run `PY scripts/gate.py ready <folder>`. It refuses
+9. **Proofread the claims yourself** before anyone else does. Go through
+   `<folder>/claims.md` one item at a time. For each one, find the words in
+   the cited lines that make it true. If you can't:
+   - reword it to what the lines show;
+   - cite the lines that do show it;
+   - or cut it.
+
+   Watch for:
+   - a part credited with work another part does;
+   - counts, limits and defaults that no cited line shows;
+   - "always" or "only" where the code has a condition;
+   - glossary definitions that say more than the code.
+
+   Rebuild after your fixes.
+10. **Audit the claims**, at most two rounds. See "Claims audit" below.
+11. **Publish.** First run `PY scripts/gate.py ready <folder>`. It refuses
     unless the current claims are the audited ones and the current page passed
     `shoot.py`; do what it says. Then publish the files it lists, and only
     those, with the claude-artifacts `publish_files` tool.
@@ -91,49 +113,107 @@ file). `PY` is `~/.cache/explain-codebase/venv/bin/python`.
     - To update a published page, pass its slug and `base_version`.
     - Without that tool (Codex has none), the page cannot be published. Say
       so, and give the path to `out/index.html`.
-11. **Reply.** Give:
+12. **Reply.** Give:
     - the link;
     - the format and length;
     - the one operation followed;
-    - what you checked, with the results: the claims audit (claims checked,
-      wrong ones fixed), the render checks and the listening check;
+    - what you checked, with the results:
+      - the claims audit: rounds, claims checked, wrong ones fixed, and any
+        replaced with the auditor's wording without a re-check;
+      - the render checks;
+      - the listening check;
     - anything you could not check, or would improve.
 
 ## Claims audit
 
-Use the `cross-check` skill (mode `audit`) if it is available. It sends the
-work to a model from another provider and records the call. Otherwise give
-the same brief to a fresh agent that has not seen your work. Use this brief,
-filled in:
+An independent model checks every claim against the code. Use the
+`cross-check` skill if it is available. It sends the work to a model from
+another provider and records the call. Use its mechanics: register the call,
+dispatch it, record the result.
+- Run its `record` script from inside the repository you are explaining.
+- Use mode `audit`.
+- Use the brief below instead of its own.
+- Count each "wrong" row as severity `should` and each "unclear" row as
+  `nit`; `--findings` is the number of wrong rows.
+- Keep the rows in the form `ID | wrong / unclear | evidence | wording`;
+  `gate.py` reads them.
+
+Without cross-check, give the brief to a fresh agent that has not seen your
+work.
+
+`scripts/gate.py` keeps the books: what was sent, what came back, and whether
+every flagged claim was dealt with. `gate.py ready` will not pass without it.
+
+1. **Round 1, all claims.**
+   1. Run `PY scripts/gate.py sent <folder>`.
+   2. Send the brief, naming the payload file it wrote.
+   3. Save the auditor's reply, word for word, to a file. Attach it with
+      `PY scripts/gate.py result <folder> <reply file>`. If a call fails,
+      resend the same payload; do not run `sent` again.
+   4. Fix every row: reword, cite better, or cut. Prefer the auditor's
+      corrected wording.
+   5. Rebuild and run `shoot.py` again.
+2. **Round 2, only what changed.**
+   1. If you used the auditor's wording word for word for every fix, or cut
+      the claim, skip round 2.
+   2. Otherwise run `gate.py sent` again. It writes only the new and changed
+      claims; `gate.py changed` previews them.
+   3. Send the same brief naming the new payload file, then attach the reply
+      with `gate.py result`.
+3. **After round 2,** there is no third round. For each claim still flagged:
+   - replace it with the auditor's corrected wording, word for word;
+   - or cut it;
+   - or, only if the cited code plainly shows the auditor is wrong, keep it
+     with `--rebut <ID>="<file:line and why>"` and give the evidence in your
+     reply.
+
+   Then rebuild and run `shoot.py`.
+4. **Close it:** `PY scripts/gate.py audited <folder> --by "<auditor model>"`.
+   It refuses while any round has no reply, while a flagged claim is still on
+   the page unchanged, or while a claim changed after the last round does not
+   use the auditor's wording. Do what it says.
+
+If the auditor cannot be reached (after one retry), the page is not checked:
+do not publish. Say so at the top of your reply, and give the path to
+`out/index.html`.
+
+The brief, filled in:
 
 ```text
 Review only. Do not edit files, commit, push, comment on PRs, or start
 subagents. Use only what this brief gives you, the repository, and the web.
+Do not read other T3 threads or anything under ~/.local/state/agent-collab.
 
-Repository: <repo path> at commit <sha from build.json>
-Claims: <folder>/claims.md (sha256 <from the build output>)
+Repository: <repo path>
+Commit: <sha from build.json>
 
 ## Decision at stake
-Whether to publish an explanation of this codebase to a reader who will
-trust it and cannot check it. Every claim is a premise.
+Whether to publish an explanation of this codebase to a newcomer who will
+trust it and cannot check it.
+
+## Claims
+Read <folder>/audit/payload-<N>.md: it holds the claims to check.
 
 ## Premises
-Each numbered item in claims.md (P = page title or summary, G = glossary
-definition, R = shaded area, N = box on a diagram, E = arrow, S = step) is a
-premise: "Is this true of the code at
-this commit?" Cited excerpts are included. Uncited items must be checked by
-reading the code. A claim is wrong if it says more, less or something
-different from what the code does, including what a part does, who calls
-whom, conditions, limits, defaults and order.
+Each numbered item (P = page title or summary, G = glossary definition,
+R = shaded area, N = box on a diagram, E = arrow, C = chapter title,
+S = step, including any token shown moving) is a premise:
+"Is this true of the code at this commit, and would it give a newcomer the
+right idea?" Cited excerpts are included; lines marked » are highlighted on
+the page and must be the lines the claim is about. Check uncited items by
+reading the code.
+A claim is wrong if it says something the code does not do, or credits the
+wrong part, or states a wrong condition, limit, default or order. A claim
+that describes the normal case and leaves out a rare exception is fine: flag
+an omission only if it makes the claim false or misleading for the normal
+case.
 
 ## What to return
 Only the claims that are wrong or unclear, one row each:
-ID | wrong / unclear | evidence (file:line) | a corrected wording
+ID | wrong / unclear | evidence (file:line) | a corrected wording that is
+true, plain and about as short as the original
 Then one line: how many claims you checked. Under 600 words.
 ```
-
-If the audit cannot run at all, say so at the top of your reply and do not
-call the page checked.
 
 ## Rules
 
