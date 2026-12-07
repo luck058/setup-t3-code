@@ -23,6 +23,7 @@ import hashlib
 import io
 import json
 import os
+import posixpath
 import re
 import shutil
 import subprocess
@@ -223,26 +224,29 @@ class Repo:
         self.working_tree = working_tree
         run = lambda *a: subprocess.run(["git", "-C", str(path), *a], capture_output=True, text=True)
         top = run("rev-parse", "--show-toplevel")
-        if top.returncode:
-            raise SystemExit(f"repo: {path} is not a git repository")
-        self.path = Path(top.stdout.strip())
-        self.commit = run("rev-parse", "HEAD").stdout.strip()
-        self.dirty = run("status", "--porcelain").stdout.strip()
-        url = run("remote", "get-url", "origin").stdout.strip()
+        if top.returncode and not working_tree:
+            raise SystemExit(f"repo: {path} is not a git repository (use --working-tree to explain plain files)")
+        # File paths in the spec are relative to `repo:`, which may be a folder inside a repository.
+        self.root = Path(top.stdout.strip()) if not top.returncode else path
+        self.prefix = "" if self.root == path else os.path.relpath(path, self.root).replace(os.sep, "/") + "/"
+        self.commit = run("rev-parse", "HEAD").stdout.strip() if not top.returncode else "working-tree"
+        self.dirty = run("status", "--porcelain").stdout.strip() if not top.returncode else ""
+        url = run("remote", "get-url", "origin").stdout.strip() if not top.returncode else ""
         m = re.match(r"(?:git@github\.com:|https://github\.com/)([^/]+/[^/]+?)(?:\.git)?$", url)
         self.web = None if working_tree or not m else f"https://github.com/{m.group(1)}/blob/{self.commit}"
         self.files: dict[str, list[str] | None] = {}
-        self._run = run
+        self._git = lambda *a: subprocess.run(["git", "-C", str(self.root), *a], capture_output=True, text=True)
 
     def lines(self, file: str) -> list[str] | None:
         if file not in self.files:
+            rel = posixpath.normpath(self.prefix + file)  # from the repository root; git needs it normalized
             if self.working_tree:
                 p = self.path / file
                 self.files[file] = p.read_text().split("\n") if p.is_file() else None
             else:
-                r = self._run("show", f"{self.commit}:{file}")
+                r = self._git("show", f"{self.commit}:{rel}")
                 self.files[file] = r.stdout.split("\n") if r.returncode == 0 else None
-                if r.returncode == 0 and self._run("status", "--porcelain", "--", file).stdout.strip():
+                if r.returncode == 0 and self._git("status", "--porcelain", "--", rel).stdout.strip():
                     warnings.append(f"{file} has uncommitted changes; the page shows it as committed at {self.commit[:7]}")
         return self.files[file]
 
@@ -260,10 +264,17 @@ class Repo:
         return body[:first].count("\n") + 1
 
     def url(self, file: str, a: int, b: int) -> str | None:
-        return f"{self.web}/{file}#L{a}-L{b}" if self.web else None
+        return f"{self.web}/{posixpath.normpath(self.prefix + file)}#L{a}-L{b}" if self.web else None
 
 
 # ---------- narration
+
+def term_pattern(t: str) -> str:
+    """A glossary term and its plural: policy/policies, box/boxes, worktree/worktrees."""
+    if re.search(r"[^aeiou]y$", t):
+        return re.escape(t[:-1]) + "(?:y|ies)"
+    return re.escape(t) + "(?:s|es)?"
+
 
 def spoken(t: str, lexicon: dict) -> str:
     t = t.replace("`", "")
@@ -378,7 +389,7 @@ def main() -> None:
     # glossary terms that never appear
     alltext = " ".join(s["text"] for c in chapters for s in c["steps"]).lower()
     for t in glossary:
-        if not re.search(r"\b" + re.escape(t.lower()) + r"\b", alltext):
+        if not re.search(r"\b" + term_pattern(t.lower()) + r"\b", alltext):
             warnings.append(f"glossary: '{t}' never appears in the narration")
 
     folder = (a.out or spec_path.parent).resolve()
@@ -479,7 +490,7 @@ def esc(s: str) -> str:
 def claims_md(spec, diagrams, chapters, glossary, repo) -> str:
     at = "the working tree" if repo.working_tree else f"commit {repo.commit}"
     L = [f"# Claims to check: {spec['title']}", "",
-         f"Repository {repo.path} at {at}. Read files with `git show {repo.commit}:<path>`." if not repo.working_tree
+         f"Repository {repo.root} at {at}. Read files with `git show {repo.commit}:{repo.prefix}<path>`." if not repo.working_tree
          else f"Repository {repo.path}, working tree.",
          "Check every numbered claim against the code. Cited excerpts are given; an",
          "uncited claim must be checked by searching the code. Highlighted lines (») must",

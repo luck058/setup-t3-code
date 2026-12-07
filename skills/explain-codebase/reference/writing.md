@@ -70,6 +70,8 @@ the same order: purpose, the path through, the failures.
 - **The text must stay readable** (`shoot.py` fails it below 9px on screen).
   What shrinks a drawing:
   - long chains, where every labelled arrow in a row adds height;
+  - wide rows: four or more boxes side by side shrink it on a phone;
+  - an arrow that jumps across the whole drawing;
   - shaded groups, which add padding;
   - long labels.
 

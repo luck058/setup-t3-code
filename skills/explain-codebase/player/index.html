@@ -393,8 +393,11 @@ function moveToken(m) {
 
 // ---- words and code
 const terms = Object.keys(D.glossary || {}).sort((a, b) => b.length - a.length);
-const termRe = terms.length ? new RegExp('\\b(' + terms.map(t => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') + ')\\b', 'gi') : null;
-const termKey = t => terms.find(x => x.toLowerCase() === t.toLowerCase());
+const reEsc = t => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+// A term and its plural: policy/policies, box/boxes (same rule as build.py's term_pattern).
+const termPat = t => /[^aeiou]y$/i.test(t) ? reEsc(t.slice(0, -1)) + '(?:y|ies)' : reEsc(t) + '(?:s|es)?';
+const termRe = terms.length ? new RegExp('\\b(' + terms.map(termPat).join('|') + ')\\b', 'gi') : null;
+const termKey = t => terms.find(x => new RegExp('^' + termPat(x) + '$', 'i').test(t));
 function caption(text) {
   if (!termRe) return esc(text);
   const seen = new Set();

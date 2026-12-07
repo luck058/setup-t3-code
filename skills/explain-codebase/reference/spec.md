@@ -102,6 +102,7 @@ that a diagram uses.
 - **An anchor spanning lines** needs double quotes with `\n`, for example
   `find: "def step(self):\n        handler"`. In single quotes `\n` is
   literal, and the anchor is not found.
-- **The example** (`examples/tiny/spec.yaml`) builds only from this skill's
-  home in the setup-t3-code repository, because its `repo:` is a relative path.
-  Read it for the format.
+- **The example** (`examples/tiny/spec.yaml`) builds with `--working-tree`,
+  from the skill's folder or from a copy (pass the copy's `spec.yaml`).
+- **File paths** are relative to `repo:`, which may be a folder inside a
+  repository.

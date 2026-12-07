@@ -54,7 +54,7 @@ def rows(reply: str) -> list[tuple[str, str, str, str]]:
 
 
 def norm(t: str) -> str:
-    return re.sub(r"\s+", " ", re.sub(r"[`*\"“”]", "", t)).strip().lower()
+    return re.sub(r"\s+", " ", re.sub(r"[`*\"“”‘’']", "", t)).strip().lower()
 
 
 def main() -> None:

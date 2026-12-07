@@ -19,6 +19,7 @@ from __future__ import annotations
 import functools
 import http.server
 import json
+import math
 import os
 import sys
 import threading
@@ -116,7 +117,7 @@ def main() -> None:
                     fails.append(f"{name} {where}: overlapping: {'; '.join(ov[:4])}{' …' if len(ov) > 4 else ''}")
                 mf = page.evaluate("__explainer.minFont()")
                 if mf is not None and mf < MIN_FONT:
-                    fails.append(f"{name} {where}: diagram text is {mf:.2f}px tall on screen (min {MIN_FONT}); "
+                    fails.append(f"{name} {where}: diagram text is {math.floor(mf * 100) / 100:.2f}px tall on screen, under the {MIN_FONT:.1f}px minimum; "
                                  "use fewer boxes, fewer labelled arrows in a row, or shorter labels in this diagram")
                 off = page.evaluate("__explainer.offscreen()")
                 if off:

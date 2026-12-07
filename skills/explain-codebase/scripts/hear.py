@@ -37,9 +37,9 @@ def number(n: int) -> str:
 
 
 def words(t: str) -> list[str]:
-    t = t.lower().replace("%", " percent").replace("&", " and ")
+    t = t.lower().replace("%", " percent").replace("&", " and ").replace("\u2019", "'").replace("\u2018", "'")
     t = re.sub(r"\d+", lambda m: number(int(m.group())) if len(m.group()) < 4 else m.group(), t)
-    return re.findall(r"[a-z0-9']+", t.replace("-", " "))
+    return re.findall(r"[a-z0-9]+(?:'[a-z]+)*", t.replace("-", " "))  # keeps can't; drops 'quotes'
 
 
 def main() -> None:

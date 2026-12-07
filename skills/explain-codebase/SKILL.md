@@ -62,6 +62,9 @@ file). `PY` is `~/.cache/explain-codebase/venv/bin/python`.
    - what happens when the operation fails.
 
    Write down only what you have read in the code, not what names suggest.
+   For anything about money, limits, defaults, approvals or failures, read
+   one call deeper, down to the function that enforces it. That is where most
+   wrong claims in the tests came from.
 4. **Outline** the chapters, following the shape in `writing.md`.
 5. **Write `spec.yaml`** in the folder, following `reference/spec.md` (read
    its YAML tips). A small complete example is `examples/tiny/spec.yaml`.
@@ -108,8 +111,8 @@ file). `PY` is `~/.cache/explain-codebase/venv/bin/python`.
     those, with the claude-artifacts `publish_files` tool.
     - Publish each file under its own name, with the title from the spec and
       the icon `book`.
-    - If the tool refuses the path, copy `out/` into your session's scratchpad
-      and publish from there.
+    - Claude Code refuses files under `~/explanations`. Copy `out/` into your
+      session's scratchpad and publish from there.
     - To update a published page, pass its slug and `base_version`.
     - Without that tool (Codex has none), the page cannot be published. Say
       so, and give the path to `out/index.html`.
@@ -134,7 +137,8 @@ dispatch it, record the result.
 - Use mode `audit`.
 - Use the brief below instead of its own.
 - Count each "wrong" row as severity `should` and each "unclear" row as
-  `nit`; `--findings` is the number of wrong rows.
+  `nit`; `--findings` is the number of wrong rows. The reply file you save
+  for `gate.py result` is the `--report`.
 - Keep the rows in the form `ID | wrong / unclear | evidence | wording`;
   `gate.py` reads them.
 
@@ -150,8 +154,9 @@ every flagged claim was dealt with. `gate.py ready` will not pass without it.
    3. Save the auditor's reply, word for word, to a file. Attach it with
       `PY scripts/gate.py result <folder> <reply file>`. If a call fails,
       resend the same payload; do not run `sent` again.
-   4. Fix every row: reword, cite better, or cut. Prefer the auditor's
-      corrected wording.
+   4. Fix every row, "unclear" as well as "wrong": reword, cite better, or
+      cut. Prefer the auditor's corrected wording. You may drop backticks and
+      quotation marks from it, since `gate.py` ignores them.
    5. Rebuild and run `shoot.py` again.
 2. **Round 2, only what changed.**
    1. If you used the auditor's wording word for word for every fix, or cut
@@ -160,7 +165,8 @@ every flagged claim was dealt with. `gate.py ready` will not pass without it.
       claims; `gate.py changed` previews them.
    3. Send the same brief naming the new payload file, then attach the reply
       with `gate.py result`.
-3. **After round 2,** there is no third round. For each claim still flagged:
+3. **After round 2,** there is no third round. For each claim still flagged,
+   "unclear" included:
    - replace it with the auditor's corrected wording, word for word;
    - or cut it;
    - or, only if the cited code plainly shows the auditor is wrong, keep it
@@ -211,7 +217,8 @@ case.
 ## What to return
 Only the claims that are wrong or unclear, one row each:
 ID | wrong / unclear | evidence (file:line) | a corrected wording that is
-true, plain and about as short as the original
+true and about as short as the original, in plain spoken English: it is read
+aloud, so no backticks, code syntax, file paths or abbreviations
 Then one line: how many claims you checked. Under 600 words.
 ```
 
