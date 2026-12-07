@@ -1,0 +1,632 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>__TITLE__</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+/* VOICE    calm, exact: an engineer showing a colleague around a building.
+   IDEA     an architect's drawing set: one exact plan, read with a legend, a pointer on the part under discussion.
+   PICTURE  the system diagram, laid out by ELK, large; the part being talked about turns safety yellow.
+   COLOUR   white and black, concrete planes for groups, safety yellow only for "this one"; night #1a1a19.
+   TYPE     Hanken Grotesk throughout, IBM Plex Mono for code. LAYOUT: drawing left, words and code right; stacked on a phone. */
+:root{color-scheme:light dark;
+ --bg:light-dark(#ffffff,#1a1a19);--ink:light-dark(#111111,#ecece8);--mute:light-dark(#5c5c58,#a3a39d);
+ --plane:light-dark(#ececea,#262624);--plane2:light-dark(#d8d8d4,#33332f);--node:light-dark(#ffffff,#20201e);
+ --line:light-dark(#3a3a37,#bdbdb6);--hot:#ffe600;--hotink:#111;--codebg:light-dark(#f5f5f3,#222220);--alert:light-dark(#c2410c,#fb8c4a);--mark:light-dark(#fff6a8,#4a4410)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Hanken Grotesk",system-ui,sans-serif;overflow-x:clip}
+button,select{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:3px solid var(--hot);outline-offset:2px}
+.app{display:grid;grid-template-rows:auto 1fr auto;height:100dvh}
+header{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;padding:12px max(2.5vw,14px);border-bottom:1px solid var(--plane2)}
+header h1{font-size:19px;line-height:1.2;margin:0;font-weight:600;flex:1 1 260px;text-wrap:balance}
+.tabs{display:flex;border:1px solid var(--plane2);border-radius:10px;overflow:hidden}
+.tabs button{border:0;background:none;padding:8px 14px;min-height:40px}
+.tabs button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+#chap{max-width:min(100%,320px);min-height:40px;padding:6px 10px;border:1px solid var(--plane2);border-radius:10px;background:var(--bg)}
+main{display:grid;grid-template-columns:minmax(0,1.45fr) minmax(0,1fr);min-height:0}
+.left{display:grid;grid-template-rows:1fr auto;min-height:0;border-right:1px solid var(--plane2)}
+.board{position:relative;min-height:0}
+.board svg{position:absolute;inset:0;width:100%;height:100%}
+.board.tall{overflow-y:auto}
+.board.tall svg{position:static;display:block;height:auto}
+.legend{display:flex;flex-wrap:wrap;gap:4px 18px;padding:8px max(2vw,12px) 10px;font-size:13px;color:var(--mute);border-top:1px solid var(--plane)}
+.legend b{color:var(--ink);font-weight:600}
+.legend span{display:inline-flex;align-items:center;gap:6px}
+.right{display:grid;grid-template-rows:auto 1fr;min-height:0;overflow:auto}
+.words{padding:22px clamp(16px,2.4vw,32px) 14px}
+.where{font-size:13px;color:var(--mute);margin:0 0 8px}
+#cap{font-size:clamp(18px,1.6vw,21px);line-height:1.5;margin:0;text-wrap:pretty}
+.term{border:0;background:none;padding:0;font:inherit;text-decoration:underline dotted 2px;text-underline-offset:4px;cursor:help}
+#def{margin:12px 0 0;padding:10px 12px;background:var(--plane);border-radius:8px;font-size:15px}
+#def[hidden]{display:none}
+.code{margin:0 clamp(16px,2.4vw,32px) 20px;border:1px solid var(--plane2);border-radius:10px;overflow:hidden;background:var(--codebg);align-self:start}
+.code .hd{display:flex;justify-content:space-between;gap:8px;padding:8px 12px;font-size:13px;border-bottom:1px solid var(--plane2)}
+.code .hd a{color:inherit}
+.code pre{margin:0;padding:8px 0;overflow:auto;max-height:52vh;font:13px/1.55 "IBM Plex Mono",ui-monospace,monospace}
+.ln{display:flex;padding:0 12px 0 0;white-space:pre}
+.ln .n{flex:none;width:4.2em;text-align:right;padding-right:12px;color:var(--mute);user-select:none}
+.ln.mk{background:var(--mark)}
+.ln.mk .n{color:var(--ink);font-weight:500}
+.opt{font-size:12.5px;color:var(--mute)}
+#codebtn{display:none}
+.ctl{display:flex;align-items:center;gap:10px;padding:10px max(2.5vw,14px);border-top:1px solid var(--plane2);background:var(--bg)}
+.ctl button{min-width:44px;min-height:44px;border:1px solid var(--plane2);border-radius:10px;background:var(--bg);padding:0 12px}
+.ctl .main{background:var(--ink);color:var(--bg);border-color:var(--ink);font-weight:600}
+.seek{flex:1;position:relative;height:44px;display:flex;align-items:center}
+.seek input{width:100%;accent-color:var(--ink)}
+.ticks{position:absolute;left:0;right:0;top:6px;height:6px;pointer-events:none}
+.ticks i{position:absolute;width:2px;height:6px;background:var(--mute)}
+.time,.count{font-variant-numeric:tabular-nums;font-size:14px;color:var(--mute);white-space:nowrap}
+.bar{flex:1;height:4px;background:var(--plane);border-radius:2px;overflow:hidden}
+.bar i{display:block;height:100%;background:var(--ink)}
+/* diagram */
+.g-group rect{fill:var(--plane);stroke:none}
+.g-group text{fill:var(--mute);font-size:12.5px;font-weight:600}
+.node rect{fill:var(--node);stroke:var(--ink);stroke-width:1.5}
+.node.nk-external rect{stroke-dasharray:5 4}
+.node.nk-person rect{rx:22}
+.node .t{fill:var(--ink);font-size:15px;font-weight:600}
+.node .s{fill:var(--mute);font-size:12.5px}
+.node.hot rect{fill:var(--hot);stroke:var(--hotink);stroke-width:2.5}
+.node.hot .t,.node.hot .s{fill:var(--hotink)}
+.edge path{fill:none;stroke:var(--line);stroke-width:1.8}
+.edge .head{fill:var(--line);stroke:var(--line);stroke-width:1.8;stroke-linejoin:round}
+.edge.k-hands .head,.edge.k-reads .head{fill:none}
+.edge.k-hands path.l{stroke-dasharray:8 5}
+.edge.k-reads path.l{stroke-dasharray:2 4;stroke-linecap:round;stroke-width:2.2}
+.edge.k-writes path.l{stroke-dasharray:10 4 2 4}
+.edge.k-alerts path.l{stroke-dasharray:14 6;stroke-width:2.2;stroke:var(--alert)}
+.edge.k-alerts .head{fill:var(--alert);stroke:var(--alert)}
+.edge .lb rect{fill:var(--bg)}
+.edge .lb text{fill:var(--mute);font-size:12px}
+.edge.hot path.l{stroke:var(--ink);stroke-width:3}
+.edge.hot .head{stroke:var(--ink);fill:var(--ink)}
+.edge.hot.k-hands .head,.edge.hot.k-reads .head{fill:none}
+.edge.hot .lb rect{fill:var(--hot)}
+.edge.hot .lb text{fill:var(--hotink);font-weight:600}
+.node,.edge,.g-group{transition:opacity .35s}
+.dim{opacity:.38}
+.hid{opacity:0;pointer-events:none}
+.tok rect{fill:var(--ink)}
+.tok text{fill:var(--bg);font-size:12.5px;font-weight:600}
+.map .node{cursor:pointer}
+/* cover */
+#cover{position:fixed;inset:0;z-index:20;background:var(--bg);display:grid;place-items:center;padding:24px;overflow:auto}
+#cover[hidden]{display:none}
+.cv{max-width:620px;width:100%}
+.cv h2{font-size:clamp(30px,5vw,46px);line-height:1.05;margin:0 0 10px;font-weight:600;text-wrap:balance}
+.cv p{color:var(--mute);margin:0 0 20px}
+.cv .go{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:22px}
+.cv .go button{min-height:48px;padding:0 20px;border-radius:12px;border:1px solid var(--ink);background:var(--bg);font-weight:600}
+.cv .go .main{background:var(--hot);color:var(--hotink);border-color:var(--hotink)}
+.cv ol{margin:0;padding:0;list-style:none;border-top:1px solid var(--plane2)}
+.cv li button{width:100%;display:flex;justify-content:space-between;gap:12px;border:0;border-bottom:1px solid var(--plane2);background:none;padding:12px 2px;text-align:left;min-height:44px}
+.cv li span:last-child{color:var(--mute);font-variant-numeric:tabular-nums}
+/* map panel */
+.mp{padding:22px clamp(16px,2.4vw,32px)}
+.mp h2{font-size:22px;margin:0 0 6px;line-height:1.2}
+.mp ul{padding:0;margin:12px 0 0;list-style:none}
+.mp li button{width:100%;text-align:left;border:0;border-top:1px solid var(--plane2);background:none;padding:10px 0;min-height:44px}
+.mp li small{display:block;color:var(--mute)}
+#sheetx{display:none}
+@media (max-width:860px){
+ main{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(300px,50dvh) auto;overflow:auto}
+ .left{border-right:0;border-bottom:1px solid var(--plane2)}
+ .right{overflow:visible}
+ .app{grid-template-rows:auto minmax(0,1fr) auto}
+ #codebtn{display:inline-flex;align-items:center;gap:8px;margin-top:14px;min-height:44px;padding:0 14px;border:1px solid var(--ink);border-radius:10px;background:var(--bg);font-weight:600}
+ #codebtn[hidden]{display:none}
+ .code{display:none;position:fixed;left:0;right:0;bottom:0;z-index:15;margin:0;border-radius:14px 14px 0 0;max-height:78dvh;display:none;box-shadow:0 -8px 30px rgba(0,0,0,.25)}
+ .code.open{display:block}
+ .code pre{max-height:calc(78dvh - 48px)}
+ #sheetx{display:inline-block;border:1px solid var(--plane2);border-radius:8px;background:var(--bg);min-height:36px;padding:0 12px}
+ .code .hd span:first-child{overflow-wrap:anywhere}
+ .ctl{gap:6px}
+ .time{display:none}
+ header{gap:8px;padding:10px 14px}
+ header h1{font-size:16px;flex-basis:100%}
+ #chap{flex:1;max-width:none;min-height:40px}
+ .tabs button{padding:6px 10px}
+ .legend{font-size:12.5px;gap:2px 12px;padding:6px 12px 8px}
+ .words{padding:16px 16px 12px}
+}
+@media (prefers-reduced-motion:reduce){.node,.edge,.g-group{transition:none}}
+</style>
+</head>
+<body>
+<div class="app">
+ <header>
+  <h1 id="title"></h1>
+  <select id="chap" aria-label="Chapter"></select>
+  <div class="tabs" role="group" aria-label="View">
+   <button id="t-watch" aria-pressed="false">Watch</button>
+   <button id="t-read" aria-pressed="false">Read</button>
+   <button id="t-map" aria-pressed="false">Map</button>
+  </div>
+ </header>
+ <main id="main">
+  <section class="left">
+   <div class="board" id="board" role="img"></div>
+   <div class="legend" id="legend"></div>
+  </section>
+  <section class="right" id="right">
+   <div class="words" id="words">
+    <p class="where" id="where"></p>
+    <p id="cap" aria-live="polite"></p>
+    <p id="def" hidden></p>
+    <button id="codebtn" hidden></button>
+   </div>
+   <div class="code" id="code" hidden></div>
+  </section>
+ </main>
+ <nav class="ctl" id="ctl" aria-label="Playback"></nav>
+</div>
+<div id="cover" hidden></div>
+<audio id="au" preload="metadata"></audio>
+<script id="data" type="application/json">__DATA__</script>
+<script src="elk.js"></script>
+<script>
+{
+const D = JSON.parse(document.getElementById('data').textContent);
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const NS = 'http://www.w3.org/2000/svg';
+const KINDS = {
+  calls: 'starts or calls', hands: 'passes a document or data to', reads: 'reads from',
+  writes: 'writes or saves to', alerts: 'notifies'
+};
+const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const hasAudio = !!D.audio;
+
+// ---- steps, flattened, with what each one reveals
+const steps = [];
+D.chapters.forEach((c, ci) => {
+  const usesShow = c.steps.some(s => s.show && s.show.length);
+  const shown = new Set();
+  c.steps.forEach((s, si) => {
+    (s.show || []).forEach(id => shown.add(id));
+    steps.push(Object.assign({}, s, {ci, si, vis: usesShow ? new Set(shown) : null}));
+  });
+});
+const edgeIndex = {};
+for (const [did, g] of Object.entries(D.diagrams)) for (const e of g.edges) edgeIndex[did + ':' + e.id] = e;
+
+// ---- text measuring and ELK layout, one per diagram and direction
+const cv = document.createElement('canvas').getContext('2d');
+const FONT = '"Hanken Grotesk", system-ui, sans-serif';
+const tw = (t, px, w) => { cv.font = `${w || 400} ${px}px ${FONT}`; return cv.measureText(t).width; };
+function wrap(t, px, max) {
+  const out = []; let cur = '';
+  for (const w of String(t).split(/\s+/)) {
+    const next = cur ? cur + ' ' + w : w;
+    if (tw(next, px) > max && cur) { out.push(cur); cur = w; } else cur = next;
+  }
+  if (cur) out.push(cur);
+  return out;
+}
+const elk = new ELK();
+const layouts = {};
+function graphFor(did, dir) {
+  const g = D.diagrams[did];
+  const box = n => {
+    const sub = n.sub ? wrap(n.sub, 12.5, 190) : [];
+    const w = Math.max(tw(n.label, 15, 600), ...sub.map(l => tw(l, 12.5)), 70) + 28;
+    return {id: n.id, width: Math.ceil(w), height: 30 + 4 + sub.length * 16 + 12, _sub: sub};
+  };
+  const nodes = {}; g.nodes.forEach(n => nodes[n.id] = box(n));
+  const groups = {}; (g.groups || []).forEach(gr => groups[gr.id] = {
+    id: gr.id, children: [], layoutOptions: {'elk.padding': '[top=34,left=14,bottom=14,right=14]'}});
+  const root = [];
+  g.nodes.forEach(n => (n.group ? groups[n.group].children : root).push(nodes[n.id]));
+  Object.values(groups).forEach(gr => root.push(gr));
+  return {
+    id: 'root',
+    layoutOptions: {
+      'elk.algorithm': 'layered', 'elk.direction': dir, 'elk.hierarchyHandling': 'INCLUDE_CHILDREN',
+      'elk.edgeRouting': 'ORTHOGONAL', 'elk.spacing.nodeNode': '30',
+      'elk.layered.spacing.nodeNodeBetweenLayers': '54', 'elk.layered.spacing.edgeNodeBetweenLayers': '22',
+      'elk.spacing.edgeLabel': '6', 'elk.spacing.edgeEdge': '14',
+      'elk.layered.considerModelOrder.strategy': 'NODES_AND_EDGES', 'elk.padding': '[top=16,left=16,bottom=16,right=16]'
+    },
+    children: root,
+    edges: g.edges.map(e => ({id: e.id, sources: [e.from], targets: [e.to],
+      labels: e.label ? [{text: e.label, width: Math.ceil(tw(e.label, 12) + 10), height: 18}] : []}))
+  };
+}
+async function layout(did, dir) {
+  const key = did + ':' + dir;
+  if (!layouts[key]) layouts[key] = elk.layout(graphFor(did, dir)).then(r => {
+    const pos = {}, subs = {};
+    const walk = (n, ox, oy) => (n.children || []).forEach(c => {
+      pos[c.id] = {x: ox + c.x, y: oy + c.y, w: c.width, h: c.height, group: !!c.children};
+      walk(c, ox + c.x, oy + c.y);
+    });
+    walk(r, 0, 0);
+    const g = graphFor(did, dir); // recover wrapped sub lines
+    const collect = n => (n.children || []).forEach(c => { if (c._sub) subs[c.id] = c._sub; collect(c); });
+    collect(g);
+    const edges = {};
+    for (const e of r.edges) {
+      const o = e.container && e.container !== 'root' ? pos[e.container] : {x: 0, y: 0};
+      const pts = [];
+      for (const s of e.sections || []) {
+        pts.push(s.startPoint, ...(s.bendPoints || []), s.endPoint);
+      }
+      edges[e.id] = {pts: pts.map(p => ({x: p.x + o.x, y: p.y + o.y})),
+        lab: (e.labels || [])[0] ? {x: e.labels[0].x + o.x, y: e.labels[0].y + o.y, w: e.labels[0].width, h: e.labels[0].height} : null};
+    }
+    return {pos, subs, edges, w: r.width, h: r.height};
+  });
+  return layouts[key];
+}
+
+// ---- drawing
+let cur = {did: null, dir: null, svg: null, L: null, scale: 1};
+// On a narrow screen the drawing may be taller than its box and scroll, so it can stay readable.
+const narrow = () => $('board').clientWidth < 600;
+function bestDir(did) {
+  const b = $('board'), bw = b.clientWidth, bh = b.clientHeight;
+  return Promise.all([layout(did, 'RIGHT'), layout(did, 'DOWN')]).then(([r, d]) => {
+    const s = L => Math.min(bw / L.w, (narrow() ? 1.6 : 1) * bh / L.h);
+    return s(r) >= s(d) * 0.92 ? 'RIGHT' : 'DOWN';
+  });
+}
+async function draw(did, isMap) {
+  const dir = await bestDir(did);
+  if (cur.did === did && cur.dir === dir && cur.svg && cur.isMap === !!isMap) return;
+  const L = await layout(did, dir), g = D.diagrams[did];
+  let h = '';
+  for (const gr of g.groups || []) {
+    const p = L.pos[gr.id];
+    h += `<g class="g-group" data-id="${esc(gr.id)}"><rect x="${p.x}" y="${p.y}" width="${p.w}" height="${p.h}" rx="12"/>` +
+      `<text x="${p.x + 14}" y="${p.y + 22}">${esc(gr.label)}</text></g>`;
+  }
+  for (const e of g.edges) {
+    const E = L.edges[e.id]; if (!E || E.pts.length < 2) continue;
+    const d = 'M' + E.pts.map(p => `${p.x} ${p.y}`).join(' L');
+    const a = E.pts[E.pts.length - 2], b = E.pts[E.pts.length - 1];
+    const ang = Math.atan2(b.y - a.y, b.x - a.x), sz = 9;
+    const hp = [[b.x, b.y], [b.x - sz * Math.cos(ang - .45), b.y - sz * Math.sin(ang - .45)], [b.x - sz * Math.cos(ang + .45), b.y - sz * Math.sin(ang + .45)]];
+    const head = `M${hp[1][0]} ${hp[1][1]} L${hp[0][0]} ${hp[0][1]} L${hp[2][0]} ${hp[2][1]}` + (/(hands|reads)/.test(e.kind) ? '' : 'Z');
+    h += `<g class="edge k-${e.kind}" data-id="${esc(e.id)}"><path class="l" d="${d}"/><path class="head" d="${head}"/>`;
+    if (E.lab) h += `<g class="lb"><rect x="${E.lab.x}" y="${E.lab.y}" width="${E.lab.w}" height="${E.lab.h}" rx="4"/>` +
+      `<text x="${E.lab.x + E.lab.w / 2}" y="${E.lab.y + 13}" text-anchor="middle">${esc(e.label)}</text></g>`;
+    h += '</g>';
+  }
+  for (const n of g.nodes) {
+    const p = L.pos[n.id], sub = L.subs[n.id] || [];
+    h += `<g class="node nk-${esc(n.kind || 'code')}" data-id="${esc(n.id)}" ${isMap ? 'tabindex="0" role="button"' : ''}><rect x="${p.x}" y="${p.y}" width="${p.w}" height="${p.h}" rx="9"/>` +
+      `<text class="t" x="${p.x + 14}" y="${p.y + 24}">${esc(n.label)}</text>` +
+      sub.map((l, i) => `<text class="s" x="${p.x + 14}" y="${p.y + 42 + i * 16}">${esc(l)}</text>`).join('') + '</g>';
+  }
+  const pad = 6, b = $('board'), W = L.w + 2 * pad, H = L.h + 2 * pad;
+  const fitW = Math.min(b.clientWidth / W, 1.15);
+  const tall = narrow() && H * fitW > b.clientHeight + 1;
+  b.classList.toggle('tall', tall);
+  b.innerHTML = `<svg xmlns="${NS}" viewBox="${-pad} ${-pad} ${W} ${H}" preserveAspectRatio="xMidYMid meet" class="${isMap ? 'map' : ''}"` +
+    (tall ? ` style="height:${Math.round(H * fitW)}px"` : '') + ` aria-label="${esc(g.title || did)}">${h}</svg>`;
+  cur = {did, dir, svg: b.firstChild, L, isMap: !!isMap, scale: tall ? fitW : Math.min(b.clientWidth / W, b.clientHeight / H)};
+  legend(g);
+  if (isMap) cur.svg.querySelectorAll('.node').forEach(el => {
+    const pick = () => mapPick(el.dataset.id);
+    el.addEventListener('click', pick);
+    el.addEventListener('keydown', ev => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); pick(); } });
+  });
+}
+function legend(g) {
+  const used = [...new Set(g.edges.map(e => e.kind))];
+  const sample = k => `<svg width="54" height="12" aria-hidden="true"><g class="edge k-${k}"><path class="l" d="M2 6 L44 6"/><path class="head" d="M43 1.5 L51 6 L43 10.5${/(hands|reads)/.test(k) ? '' : 'Z'}"/></g></svg>`;
+  let h = `<span><b>Read each arrow as a sentence:</b> box → label → box.</span>`;
+  h += used.map(k => `<span>${sample(k)} ${esc(KINDS[k])}</span>`).join('');
+  if (g.nodes.some(n => n.kind === 'external')) h += `<span><svg width="26" height="16" aria-hidden="true"><rect x="2" y="2" width="22" height="12" rx="3" fill="none" stroke="currentColor" stroke-dasharray="4 3"/></svg> outside this codebase</span>`;
+  $('legend').innerHTML = h;
+}
+function paint(vis, focus) {
+  if (!cur.svg) return;
+  const g = D.diagrams[cur.did];
+  const shown = id => !vis || vis.has(id);
+  const endsShown = e => shown(e.from) && shown(e.to);
+  const hot = new Set(focus || []);
+  cur.svg.querySelectorAll('.node').forEach(el => {
+    const id = el.dataset.id;
+    el.classList.toggle('hid', !shown(id));
+    el.classList.toggle('hot', hot.has(id));
+    el.classList.toggle('dim', hot.size > 0 && !hot.has(id) && shown(id));
+  });
+  cur.svg.querySelectorAll('.edge').forEach(el => {
+    const e = g.edges.find(x => x.id === el.dataset.id);
+    const vs = vis ? (vis.has(e.id) || false) && endsShown(e) : true;
+    el.classList.toggle('hid', !vs);
+    el.classList.toggle('hot', hot.has(e.id));
+    el.classList.toggle('dim', hot.size > 0 && !hot.has(e.id) && vs);
+  });
+  cur.svg.querySelectorAll('.g-group').forEach(el => {
+    const kids = g.nodes.filter(n => n.group === el.dataset.id);
+    el.classList.toggle('hid', !kids.some(n => shown(n.id)));
+  });
+  const b = $('board'), first = cur.svg.querySelector('.node.hot, .edge.hot');
+  if (b.classList.contains('tall') && first) {
+    const r = first.getBoundingClientRect(), br = b.getBoundingClientRect();
+    if (r.top < br.top + 8 || r.bottom > br.bottom - 8)
+      b.scrollTo({top: b.scrollTop + r.top - br.top - (br.height - r.height) / 2, behavior: reduced ? 'auto' : 'smooth'});
+  }
+}
+let tokTimer = 0;
+function moveToken(m) {
+  cur.svg && cur.svg.querySelectorAll('.tok').forEach(t => t.remove());
+  cancelAnimationFrame(tokTimer);
+  if (!m || !cur.svg) return;
+  const path = cur.svg.querySelector(`.edge[data-id="${CSS.escape(m.edge)}"] path.l`);
+  if (!path) return;
+  const g = document.createElementNS(NS, 'g'); g.setAttribute('class', 'tok');
+  const w = tw(m.token, 12.5, 600) + 16;
+  g.innerHTML = `<rect x="${-w / 2}" y="-11" width="${w}" height="22" rx="11"/><text y="4.5" text-anchor="middle">${esc(m.token)}</text>`;
+  cur.svg.appendChild(g);
+  const len = path.getTotalLength(), place = f => { const p = path.getPointAtLength(len * f); g.setAttribute('transform', `translate(${p.x} ${p.y})`); };
+  if (reduced) { place(0.5); return; }
+  const t0 = performance.now(), dur = 1500;
+  const tick = now => {
+    const f = Math.min(1, (now - t0) / dur);
+    place(f < .5 ? 2 * f * f : 1 - (-2 * f + 2) ** 2 / 2);
+    if (f < 1) tokTimer = requestAnimationFrame(tick);
+    else setTimeout(() => g.remove(), 900);
+  };
+  tokTimer = requestAnimationFrame(tick);
+}
+
+// ---- words and code
+const terms = Object.keys(D.glossary || {}).sort((a, b) => b.length - a.length);
+const termRe = terms.length ? new RegExp('\\b(' + terms.map(t => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') + ')\\b', 'gi') : null;
+const termKey = t => terms.find(x => x.toLowerCase() === t.toLowerCase());
+function caption(text) {
+  if (!termRe) return esc(text);
+  const seen = new Set();
+  return esc(text).replace(termRe, m => {
+    const k = termKey(m); if (!k || seen.has(k)) return m; seen.add(k);
+    return `<button class="term" data-t="${esc(k)}" aria-label="${esc(m)}: show meaning">${m}</button>`;
+  });
+}
+$('cap').addEventListener('click', ev => {
+  const b = ev.target.closest('.term'); if (!b) return;
+  const d = $('def'), k = b.dataset.t;
+  if (!d.hidden && d.dataset.t === k) { d.hidden = true; return; }
+  d.dataset.t = k; d.innerHTML = `<b>${esc(k)}</b>: ${esc(D.glossary[k])}`; d.hidden = false;
+});
+function codeHtml(c) {
+  const sn = D.snippets[c.id]; const end = sn.start + sn.lines.length - 1;
+  const mk = new Set(c.mark || []);
+  const where = `${esc(sn.file)}:${sn.start}–${end}`;
+  const link = sn.url ? `<a href="${esc(sn.url)}" target="_blank" rel="noopener">${where}</a>` : where;
+  return `<div class="hd"><span>${link}</span><span class="opt">optional</span><button id="sheetx" aria-label="Close code">Close</button></div>` +
+    `<pre>${sn.lines.map((l, i) => `<div class="ln${mk.has(sn.start + i) ? ' mk' : ''}"><span class="n">${sn.start + i}</span><code>${esc(l) || ' '}</code></div>`).join('')}</pre>`;
+}
+function showCode(c) {
+  const el = $('code'), btn = $('codebtn');
+  if (!c) { el.hidden = true; el.classList.remove('open'); btn.hidden = true; return; }
+  el.innerHTML = codeHtml(c); el.hidden = false;
+  const sn = D.snippets[c.id];
+  btn.hidden = false; btn.textContent = `Show the code (${sn.file.split('/').pop()})`;
+  const first = el.querySelector('.mk'); if (first) { const pre = el.querySelector('pre'); pre.scrollTop = Math.max(0, first.offsetTop - pre.offsetTop - 40); }
+  $('sheetx').onclick = () => el.classList.remove('open');
+}
+$('codebtn').onclick = () => $('code').classList.add('open');
+
+// ---- state
+let mode = null, idx = -1, last = 0;
+const ic = d => `<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" style="vertical-align:-3px"><path d="${d}" fill="currentColor"/></svg>`;
+const IC = {prev: ic('M10.5 2 L4 8 L10.5 14 L12 12.6 L7 8 L12 3.4Z'), next: ic('M5.5 2 L12 8 L5.5 14 L4 12.6 L9 8 L4 3.4Z'), play: ic('M4 2 L14 8 L4 14Z')};
+const fmt = s => { s = Math.max(0, Math.round(s)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+async function render(i, force, redraw) {
+  i = Math.max(0, Math.min(steps.length - 1, i));
+  const changed = i !== idx && !redraw; idx = i; last = i;
+  const s = steps[i], c = D.chapters[s.ci];
+  await draw(c.diagram, false);
+  const focus = [...(s.focus || [])]; if (s.move) focus.push(s.move.edge);
+  paint(s.vis, focus);
+  $('where').textContent = `Chapter ${s.ci + 1} of ${D.chapters.length} · ${c.title}`;
+  $('cap').innerHTML = caption(s.text);
+  $('def').hidden = true;
+  showCode(s.code);
+  $('chap').value = s.ci;
+  if (changed || force) moveToken(s.move);
+  else if (redraw) moveToken(null);
+  updateCtl();
+}
+function setTab() {
+  for (const m of ['watch', 'read', 'map']) $('t-' + m).setAttribute('aria-pressed', String(mode === m));
+  $('t-watch').hidden = !hasAudio;
+}
+async function setMode(m, at) {
+  if (m === 'watch' && !hasAudio) m = 'read';
+  const au = $('au');
+  if (m !== 'watch') au.pause();
+  mode = m; setTab();
+  try { if (location.hash !== '#' + m) history.replaceState(null, '', '#' + m); } catch (e) {}
+  buildCtl();
+  if (m === 'map') return showMap();
+  $('words').hidden = false;
+  $('right').querySelector('.mp')?.remove();
+  idx = -1;
+  const target = at == null ? last : at;
+  if (m === 'watch') { au.currentTime = steps[target].start || 0; }
+  await render(target, true);
+}
+function buildCtl() {
+  const n = $('ctl');
+  if (mode === 'map') { n.innerHTML = `<span class="count">Tap a box to see what it does and where it is explained.</span>`; return; }
+  const ticks = hasAudio ? D.chapters.map(c => `<i style="left:${(c.start / D.duration * 100).toFixed(2)}%"></i>`).join('') : '';
+  n.innerHTML = `<button id="prev" aria-label="Previous step">${IC.prev}</button>` +
+    (mode === 'watch'
+      ? `<button id="play" class="main" aria-label="Play">Play</button><button id="next" aria-label="Next step">${IC.next}</button>` +
+        `<div class="seek"><div class="ticks">${ticks}</div><input id="seek" type="range" min="0" max="1000" value="0" aria-label="Position"></div>` +
+        `<span class="time" id="time"></span><button id="rate" aria-label="Speed">1×</button>`
+      : `<button id="next" class="main" aria-label="Next step">Next ${IC.next}</button><div class="bar"><i id="barfill"></i></div><span class="count" id="count"></span>`);
+  $('prev').onclick = () => go(idx - 1);
+  $('next').onclick = () => go(idx + 1);
+  if (mode === 'watch') {
+    const au = $('au');
+    $('play').onclick = () => au.paused ? au.play().catch(() => {}) : au.pause();
+    $('seek').oninput = ev => { au.currentTime = ev.target.value / 1000 * D.duration; sync(); };
+    const rates = [1, 1.25, 1.5, 0.85];
+    $('rate').onclick = ev => { const r = rates[(rates.indexOf(au.playbackRate) + 1) % rates.length]; au.playbackRate = r; ev.target.textContent = r + '×'; };
+  }
+}
+function updateCtl() {
+  if (mode === 'read') {
+    $('count').textContent = `${idx + 1} / ${steps.length}`;
+    $('barfill').style.width = ((idx + 1) / steps.length * 100) + '%';
+  } else if (mode === 'watch') {
+    const au = $('au');
+    $('play').textContent = au.paused ? 'Play' : 'Pause';
+    $('play').setAttribute('aria-label', au.paused ? 'Play' : 'Pause');
+    $('seek').value = Math.round(au.currentTime / D.duration * 1000);
+    $('time').textContent = `${fmt(au.currentTime)} / ${fmt(D.duration)}`;
+  }
+}
+function go(i) {
+  i = Math.max(0, Math.min(steps.length - 1, i));
+  last = i;
+  if (mode === 'watch') { $('au').currentTime = steps[i].start + 0.01; sync(); }
+  else render(i);
+}
+function stepAt(t) { let i = 0; while (i < steps.length - 1 && steps[i + 1].start <= t) i++; return i; }
+function sync() {
+  if (mode !== 'watch') return;
+  const i = stepAt($('au').currentTime); last = i;
+  if (i !== idx) render(i); else updateCtl();
+}
+if (hasAudio) {
+  const au = $('au'); au.src = D.audio;
+  let raf = 0;
+  const loop = () => { sync(); if (!au.paused) raf = requestAnimationFrame(loop); };
+  au.addEventListener('play', () => { updateCtl(); loop(); });
+  au.addEventListener('pause', () => { cancelAnimationFrame(raf); updateCtl(); });
+  au.addEventListener('seeked', sync);
+  au.addEventListener('ended', updateCtl);
+}
+
+// ---- map view
+async function showMap() {
+  $('words').hidden = true; $('code').hidden = true; $('code').classList.remove('open');
+  let mp = $('right').querySelector('.mp');
+  if (!mp) { mp = document.createElement('div'); mp.className = 'mp'; $('right').prepend(mp); }
+  mp.innerHTML = `<h2>${esc(D.diagrams[D.map].title || 'Map')}</h2><p class="where">Tap any box to see what it does and where the walkthrough covers it.</p>`;
+  cur.svg = null; await draw(D.map, true); paint(null, []);
+}
+function mapPick(id) {
+  const n = D.diagrams[D.map].nodes.find(x => x.id === id);
+  paint(null, [id]);
+  // Steps that talk about this box: in a chapter drawn with the map's diagram, or with another
+  // diagram that has a box of the same id and label; focusing the box or an arrow touching it.
+  const hits = steps.map((s, i) => [s, i]).filter(([s]) => {
+    const did = D.chapters[s.ci].diagram, g = D.diagrams[did];
+    if (did !== D.map && !g.nodes.some(x => x.id === id && x.label === n.label)) return false;
+    const touching = new Set(g.edges.filter(e => e.from === id || e.to === id).map(e => e.id));
+    const f = [...(s.focus || []), ...(s.move ? [s.move.edge] : [])];
+    return f.includes(id) || f.some(x => touching.has(x));
+  });
+  const mp = $('right').querySelector('.mp');
+  const sn = n.at;
+  mp.innerHTML = `<h2>${esc(n.label)}</h2>${n.sub ? `<p class="where">${esc(n.sub)}</p>` : ''}<p>${caption(n.about || '')}</p>` +
+    (sn ? `<p class="opt">${sn.url ? `<a href="${esc(sn.url)}" target="_blank" rel="noopener">${esc(sn.file)}:${sn.line}</a>` : esc(sn.file + ':' + sn.line)}</p>` : '') +
+    (hits.length ? `<p class="where">Covered in the walkthrough:</p><ul>${hits.map(([s, i]) =>
+      `<li><button data-i="${i}"><small>Chapter ${s.ci + 1} · ${esc(D.chapters[s.ci].title)}</small>${esc(s.text.length > 110 ? s.text.slice(0, 108) + '…' : s.text)}</button></li>`).join('')}</ul>` : '');
+  mp.querySelectorAll('li button').forEach(b => b.onclick = () => setMode('read', +b.dataset.i));
+  mp.querySelector('p:not(.where)')?.addEventListener('click', ev => {
+    const b = ev.target.closest('.term'); if (b) b.title = D.glossary[b.dataset.t];
+  });
+}
+
+// ---- header, cover, start
+$('title').textContent = D.title;
+document.title = D.title;
+$('chap').innerHTML = D.chapters.map((c, i) => `<option value="${i}">${i + 1}. ${esc(c.title)}</option>`).join('');
+$('chap').onchange = ev => {
+  const ci = +ev.target.value, i = steps.findIndex(s => s.ci === ci);
+  if (mode === 'map') setMode(hasAudio ? 'watch' : 'read', i); else go(i);
+};
+$('t-watch').onclick = () => setMode('watch', idx < 0 ? 0 : idx);
+$('t-read').onclick = () => setMode('read', idx < 0 ? 0 : idx);
+$('t-map').onclick = () => setMode('map');
+addEventListener('keydown', ev => {
+  if (ev.target.closest('input,select,textarea') || mode === 'map') return;
+  if (ev.key === 'ArrowRight') { ev.preventDefault(); go(idx + 1); }
+  else if (ev.key === 'ArrowLeft') { ev.preventDefault(); go(idx - 1); }
+  else if (ev.key === ' ' && mode === 'watch' && !ev.target.closest('button')) { ev.preventDefault(); const au = $('au'); au.paused ? au.play().catch(() => {}) : au.pause(); }
+  else if (ev.key === 'Escape') $('code').classList.remove('open');
+});
+let rz = 0;
+new ResizeObserver(() => { clearTimeout(rz); rz = setTimeout(async () => {
+  if (!mode) return;
+  const keep = cur.isMap; cur.svg = null;
+  if (keep) { await draw(D.map, true); paint(null, []); } else if (idx >= 0) await render(idx, false, true);
+}, 120); }).observe($('board'));
+function cover() {
+  const c = $('cover');
+  const len = hasAudio ? fmt(D.duration) + ' with narration' : `${steps.length} steps, about ${Math.max(1, Math.round(D.readMinutes))} min to read`;
+  c.innerHTML = `<div class="cv"><h2>${esc(D.title)}</h2><p>${esc(D.summary || '')} ${len}.</p><div class="go">` +
+    (hasAudio ? `<button class="main" id="cv-play">${IC.play} Play</button><button id="cv-read">Read instead</button>` : `<button class="main" id="cv-read">Start</button>`) +
+    `<button id="cv-map">Open the map</button></div><ol>${D.chapters.map((ch, i) =>
+      `<li><button data-c="${i}"><span>${i + 1}. ${esc(ch.title)}</span><span>${hasAudio ? fmt(ch.start) : ''}</span></button></li>`).join('')}</ol></div>`;
+  c.hidden = false;
+  const close = () => c.hidden = true;
+  $('cv-play')?.addEventListener('click', async () => { close(); await setMode('watch', 0); $('au').play().catch(() => {}); });
+  $('cv-read').onclick = () => { close(); setMode('read', 0); };
+  $('cv-map').onclick = () => { close(); setMode('map'); };
+  c.querySelectorAll('li button').forEach(b => b.onclick = async () => {
+    close(); const i = steps.findIndex(s => s.ci === +b.dataset.c);
+    if (hasAudio) { await setMode('watch', i); $('au').play().catch(() => {}); } else setMode('read', i);
+  });
+}
+
+// ---- test hooks used by shoot.py
+function rectsOverlap(a, b) { return a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1; }
+window.__explainer = {
+  steps: steps.length,
+  duration: D.duration || null,
+  mode: (m, at) => setMode(m, at),
+  go: i => render(i, true),
+  state: () => ({mode, idx, dir: cur.dir, scale: cur.scale}),
+  hasCode: i => !!steps[i].code,
+  openCode: () => { $('codebtn').click(); },
+  closeCode: () => $('code').classList.remove('open'),
+  minFont: () => {
+    if (!cur.svg) return null;
+    let min = Infinity;
+    cur.svg.querySelectorAll('text').forEach(t => { if (!t.closest('.hid')) min = Math.min(min, t.getBoundingClientRect().height); });
+    return min === Infinity ? null : min;
+  },
+  overlaps: () => {
+    if (!cur.svg) return [];
+    const items = [];
+    cur.svg.querySelectorAll('.node:not(.hid) rect').forEach(r => items.push(['node ' + r.parentNode.dataset.id, r.getBoundingClientRect()]));
+    cur.svg.querySelectorAll('.edge:not(.hid) .lb rect').forEach(r => items.push(['label of edge ' + r.closest('.edge').dataset.id, r.getBoundingClientRect()]));
+    cur.svg.querySelectorAll('.g-group:not(.hid) text').forEach(t => items.push(['title of group ' + t.parentNode.dataset.id, t.getBoundingClientRect()]));
+    const out = [];
+    for (let i = 0; i < items.length; i++) for (let j = i + 1; j < items.length; j++) {
+      if (items[i][0].startsWith('node') && items[j][0].startsWith('node')) { if (rectsOverlap(items[i][1], items[j][1])) out.push(items[i][0] + ' / ' + items[j][0]); continue; }
+      if (rectsOverlap(items[i][1], items[j][1])) out.push(items[i][0] + ' / ' + items[j][0]);
+    }
+    return out;
+  },
+  ready: null
+};
+window.__explainer.ready = (async () => {
+  try { await Promise.race([document.fonts.ready, new Promise(r => setTimeout(r, 2500))]); } catch (e) {}
+  const want = location.hash.slice(1);
+  if (want === 'map') await setMode('map');
+  else if (want === 'read' || want === 'watch') await setMode(want, 0);
+  else { await setMode(hasAudio ? 'watch' : 'read', 0); cover(); }
+})();
+}
+</script>
+</body>
+</html>

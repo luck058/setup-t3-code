@@ -1,0 +1,6 @@
+interface:
+  display_name: "Explain codebase"
+  short_description: "Build a narrated or step-by-step explanation page of how a codebase works"
+  default_prompt: "Use $explain-codebase to explain how this codebase works."
+policy:
+  allow_implicit_invocation: false

@@ -1,0 +1,95 @@
+"""Listen to the narration: transcribe it locally and list every word that differs.
+
+    python hear.py FOLDER        (FOLDER holds out/audio.mp3 and build.json)
+
+Agents cannot listen, so this turns the audio back into text with faster-whisper
+(base.en, from the cache; nothing leaves the machine) and compares each step's
+words with what was meant to be said. Every difference is listed, worst steps
+first. Some are the transcriber's mistakes, not the voice's; judge each one, and
+fix real mispronunciations with a `lexicon` entry in the spec (the spoken form).
+Always exits 0.
+"""
+
+from __future__ import annotations
+
+import difflib
+import json
+import os
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+CACHE = Path(os.environ.get("EXPLAIN_CACHE", Path.home() / ".cache/explain-codebase"))
+
+ONES = "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen".split()
+TENS = "_ _ twenty thirty forty fifty sixty seventy eighty ninety".split()
+
+
+def number(n: int) -> str:
+    if n < 20:
+        return ONES[n]
+    if n < 100:
+        return TENS[n // 10] + ("" if n % 10 == 0 else " " + ONES[n % 10])
+    if n < 1000:
+        return ONES[n // 100] + " hundred" + ("" if n % 100 == 0 else " " + number(n % 100))
+    return str(n)
+
+
+def words(t: str) -> list[str]:
+    t = t.lower().replace("%", " percent").replace("&", " and ")
+    t = re.sub(r"\d+", lambda m: number(int(m.group())) if len(m.group()) < 4 else m.group(), t)
+    return re.findall(r"[a-z0-9']+", t.replace("-", " "))
+
+
+def main() -> None:
+    folder = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else None
+    if not folder or not (folder / "build.json").exists():
+        raise SystemExit(__doc__)
+    info = json.loads((folder / "build.json").read_text())
+    if info["format"] != "narrated":
+        print("not narrated: nothing to hear")
+        return
+    import imageio_ffmpeg
+    import numpy as np
+    from faster_whisper import WhisperModel
+
+    pcm = subprocess.run([imageio_ffmpeg.get_ffmpeg_exe(), "-loglevel", "error", "-i", str(folder / "out/audio.mp3"),
+                          "-f", "s16le", "-ac", "1", "-ar", "16000", "-"], capture_output=True, check=True).stdout
+    audio = np.frombuffer(pcm, np.int16).astype(np.float32) / 32768
+    model = WhisperModel(str(CACHE / "whisper/base.en"), device="cpu", compute_type="int8")
+    segs, _ = model.transcribe(audio, language="en", word_timestamps=True, vad_filter=False,
+                               condition_on_previous_text=False)
+    heard = [(w.start, w.end, w.word) for s in segs for w in (s.words or [])]
+
+    steps = info["spoken"]
+    buckets: list[list[str]] = [[] for _ in steps]
+    for a, b, w in heard:
+        mid = (a + b) / 2
+        best = min(range(len(steps)), key=lambda i: 0 if steps[i]["start"] - 0.15 <= mid <= steps[i]["end"] + 0.15
+                   else min(abs(mid - steps[i]["start"]), abs(mid - steps[i]["end"])))
+        buckets[best].append(w)
+
+    rows = []
+    for i, st in enumerate(steps):
+        want, got = words(st["say"]), words(" ".join(buckets[i]))
+        sm = difflib.SequenceMatcher(a=want, b=got, autojunk=False)
+        diffs = []
+        for op, a1, a2, b1, b2 in sm.get_opcodes():
+            if op != "equal":
+                diffs.append(f"{' '.join(want[a1:a2]) or '∅'} → {' '.join(got[b1:b2]) or '∅'}")
+        if diffs:
+            rows.append((sm.ratio(), i, st, diffs))
+    rows.sort()
+    total = sum(len(words(s["say"])) for s in steps)
+    print(f"{len(steps)} steps, {total} words; {len(rows)} step(s) with differences")
+    for ratio, i, st, diffs in rows:
+        t = st["start"]
+        print(f"\nstep {i + 1} at {int(t) // 60}:{int(t) % 60:02d} (match {ratio:.2f})")
+        print(f"  said:  {st['say']}")
+        for d in diffs:
+            print(f"  heard: {d}")
+
+
+if __name__ == "__main__":
+    main()

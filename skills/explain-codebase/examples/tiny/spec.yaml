@@ -1,0 +1,87 @@
+# Example spec: explains examples/tiny/shop.py. Build it with
+#   python scripts/build.py examples/tiny/spec.yaml --working-tree --out /tmp/tiny
+title: How the tiny shop takes an order
+summary: One order, followed from the basket to the receipt email.
+repo: ../../../..          # the repository root, relative to this file
+format: narrated
+size: function
+map: shop
+lexicon:
+  pence: pence
+glossary:
+  gateway: The outside payment service that takes the money from the customer's card.
+  receipt: The record of a finished order, kept so the shop can look it up later.
+
+diagrams:
+  shop:
+    title: The tiny shop
+    groups:
+      - {id: ours, label: This codebase}
+    nodes:
+      - {id: customer, label: Customer, kind: person, about: The person placing the order.}
+      - id: checkout
+        label: checkout()
+        sub: runs one order
+        group: ours
+        about: Prices the order, charges the card, keeps a receipt and emails it.
+        ref: {file: skills/explain-codebase/examples/tiny/shop.py, find: "def checkout("}
+      - id: price
+        label: price()
+        sub: adds up the basket
+        group: ours
+        about: Multiplies each item's price by its quantity and adds them up, in pence.
+        ref: {file: skills/explain-codebase/examples/tiny/shop.py, find: "def price("}
+      - {id: gateway, label: Payment gateway, kind: external, sub: takes the money, about: The outside payment service.}
+      - {id: store, label: Store, kind: external, sub: keeps receipts, about: Where receipts are saved.}
+      - {id: mailer, label: Mailer, kind: external, sub: sends email, about: Sends the receipt email.}
+    edges:
+      - {id: order, from: customer, to: checkout, kind: hands, label: order}
+      - id: total
+        from: checkout
+        to: price
+        kind: calls
+        label: asks for total
+        ref: {file: skills/explain-codebase/examples/tiny/shop.py, find: "total = price(order)", lines: 1}
+      - {id: charge, from: checkout, to: gateway, kind: calls, label: charges card, ref: {file: skills/explain-codebase/examples/tiny/shop.py, find: "gateway.charge(", lines: 1}}
+      - {id: save, from: checkout, to: store, kind: writes, label: saves receipt, ref: {file: skills/explain-codebase/examples/tiny/shop.py, find: "store.save(", lines: 1}}
+      - {id: mail, from: checkout, to: mailer, kind: alerts, label: emails customer, ref: {file: skills/explain-codebase/examples/tiny/shop.py, find: "mailer.send(", lines: 1}}
+
+chapters:
+  - title: The whole picture
+    diagram: shop
+    steps:
+      - say: This page follows one order through the tiny shop, from the basket to the email.
+        framing: true
+        show: [customer, checkout]
+      - say: Read each arrow as a sentence. A solid arrow means one part calls another; a dashed one means something is handed over.
+        framing: true
+        show: [order, price, total]
+        focus: [order, total]
+      - say: The customer hands an order to checkout, which does all the work.
+        show: [order]
+        focus: [checkout]
+        move: {edge: order, token: order}
+        code: {file: skills/explain-codebase/examples/tiny/shop.py, find: "def checkout(", lines: 10, mark: ["def checkout("]}
+  - title: Taking the money
+    diagram: shop
+    steps:
+      - say: First, checkout asks price for the total. Price multiplies each item by its quantity, in pence.
+        focus: [price, total]
+        code: {file: skills/explain-codebase/examples/tiny/shop.py, find: "def price(", lines: 3, mark: ["return sum("]}
+      - say: An empty basket stops here, with an error.
+        focus: [checkout]
+        code: {file: skills/explain-codebase/examples/tiny/shop.py, find: "total = price(order)", lines: 3, mark: ["if total == 0", "raise ValueError"]}
+      - say: Then checkout asks the payment gateway to charge the card, and gets a payment id back.
+        focus: [gateway, charge]
+        move: {edge: charge, token: total}
+        code: {file: skills/explain-codebase/examples/tiny/shop.py, find: "payment_id = gateway.charge(", lines: 1, mark: ["gateway.charge("]}
+  - title: Keeping a record
+    diagram: shop
+    steps:
+      - say: Checkout saves a receipt in the store, under the payment id.
+        focus: [store, save]
+        move: {edge: save, token: receipt}
+        code: {file: skills/explain-codebase/examples/tiny/shop.py, find: "receipt = {", lines: 2, mark: ["store.save("]}
+      - say: Finally it emails the customer the amount they paid, and returns the payment id.
+        focus: [mailer, mail]
+        code: {file: skills/explain-codebase/examples/tiny/shop.py, find: "mailer.send(", lines: 2, mark: ["mailer.send(", "return payment_id"]}
