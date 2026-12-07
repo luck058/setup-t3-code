@@ -24,7 +24,8 @@ The owner tried five formats. What they asked for:
 4. **The pieces everything shares** (optional, 1 chapter). Cover storage,
    logging, settings and timers.
 5. **The whole shape again** (1-2 steps). Give a closing summary over the
-   overview, with nothing new.
+   overview, with nothing new. Mark these steps `framing` if they cite nothing,
+   but they are still audited.
 
 For a `function` or `feature` explanation, shrink this to 1-3 chapters. Keep
 the same order: purpose, the path through, the failures.
@@ -65,21 +66,23 @@ the same order: purpose, the path through, the failures.
 ## Diagrams
 
 - **One overview** of 6-9 boxes, used by most chapters, so the reader learns
-  one picture. Add a chapter diagram (at most 7 boxes) only when a stage has
-  inner parts worth seeing. The build refuses more than 12.
-- **The text must stay readable** (`shoot.py` fails it below 9px on screen).
-  What shrinks a drawing:
-  - long chains, where every labelled arrow in a row adds height;
-  - wide rows: four or more boxes side by side shrink it on a phone;
-  - an arrow that jumps across the whole drawing;
-  - shaded groups, which add padding;
-  - long labels.
-
-  A 12-box overview drawn as one tall chain failed on both laptop and phone in
-  the first test. A 9-box one passed.
-- **Name each box** for the part ("Driver", "Planning"), with a `sub` of a
-  few words saying what it does. Mark things outside the codebase as
-  `external` and people as `person`.
+  one picture. The owner likes boxes inside boxes: put the parts of a larger
+  part inside it as a group (the stages inside the driver), not beside it.
+- **A close-up** (see `spec.md`) when a chapter would otherwise light up the
+  same overview box for several steps in a row: draw that box's inner steps,
+  each as its own box, with the outside boxes they talk to (`use`). The build
+  warns when a chapter needs one. Keep a close-up to 7 boxes.
+- **Lay it out with `rows`.** Put a box that talks to a group's member in the
+  same row as that member, so the arrow runs straight; give a close-up one row
+  per step for this. If the build says the drawing is too big, use more rows
+  and fewer columns, shorter facts, or move detail to a close-up. Every
+  labelled arrow between two columns widens the gap between them.
+- **Name each box** for the part ("Driver", "Planning"), with a `sub` that says
+  what it produces or decides ("→ a plan", "picks the next stage"). Mark things
+  outside the codebase as `external` and people as `person`.
+- **`facts`** (at most two, a few words each) add the detail a laptop has room
+  for: a limit, an order, what it refuses. Each one is a claim and is audited,
+  so state only what a cited line shows.
 - **Every arrow** gets the kind that says what happens (see `spec.md`). Its
   label is a short verb phrase, so that "box, label, box" reads as a
   sentence: "Driver / asks for a plan / Planning". Draw only the arrows the

@@ -4,9 +4,12 @@
 
 Agents cannot listen, so this turns the audio back into text with faster-whisper
 (base.en, from the cache; nothing leaves the machine) and compares each step's
-words with what was meant to be said. Every difference is listed, worst steps
-first. Some are the transcriber's mistakes, not the voice's; judge each one, and
-fix real mispronunciations with a `lexicon` entry in the spec (the spoken form).
+words with what was meant to be said. Every difference is listed, step by step.
+Some are the transcriber's mistakes, not the voice's: a step whose only difference
+is at most two of: a word split or joined ("check out"), one or two dropped short
+words, one added word, or one word swapped for another, is marked "(probably the
+transcriber)". Judge each one, and fix real mispronunciations with
+a `lexicon` entry in the spec (the spoken form).
 Always exits 0.
 """
 
@@ -40,6 +43,15 @@ def words(t: str) -> list[str]:
     t = t.lower().replace("%", " percent").replace("&", " and ").replace("\u2019", "'").replace("\u2018", "'")
     t = re.sub(r"\d+", lambda m: number(int(m.group())) if len(m.group()) < 4 else m.group(), t)
     return re.findall(r"[a-z0-9]+(?:'[a-z]+)*", t.replace("-", " "))  # keeps can't; drops 'quotes'
+
+
+def minor(op: str, said: list[str], heard: list[str]) -> bool:
+    """A difference the transcriber usually makes: the same letters split or joined ("check out"),
+    one or two short words dropped, one word added, or one word swapped for another."""
+    return ("".join(said) == "".join(heard)
+            or (op == "delete" and len(said) <= 2 and all(len(w) <= 4 for w in said))
+            or (op == "insert" and len(heard) == 1)
+            or (op == "replace" and len(said) == len(heard) == 1))
 
 
 def main() -> None:
@@ -93,18 +105,19 @@ def main() -> None:
     for i, st in enumerate(steps):
         want, got = words(unlex(st.get("text", st["say"]))), words(unlex(" ".join(buckets[i])))
         sm = difflib.SequenceMatcher(a=want, b=got, autojunk=False)
-        diffs = []
+        diffs, ops = [], []
         for op, a1, a2, b1, b2 in sm.get_opcodes():
             if op != "equal":
                 diffs.append(f"{' '.join(want[a1:a2]) or '∅'} → {' '.join(got[b1:b2]) or '∅'}")
+                ops.append((op, want[a1:a2], got[b1:b2]))
+        slip = len(ops) <= 2 and all(minor(*o) for o in ops)
         if diffs:
-            rows.append((sm.ratio(), i, st, diffs))
-    rows.sort()
+            rows.append((sm.ratio(), i, st, diffs, slip))
     total = sum(len(words(s["say"])) for s in steps)
     print(f"{len(steps)} steps, {total} words; {len(rows)} step(s) with differences")
-    for ratio, i, st, diffs in rows:
+    for ratio, i, st, diffs, slip in rows:
         t = st["start"]
-        print(f"\nstep {i + 1} at {int(t) // 60}:{int(t) % 60:02d} (match {ratio:.2f})")
+        print(f"\nstep {i + 1} at {int(t) // 60}:{int(t) % 60:02d} (match {ratio:.2f})" + (" (probably the transcriber)" if slip else ""))
         print(f"  text:  {st.get('text', st['say'])}")
         for d in diffs:
             print(f"  heard: {d}")

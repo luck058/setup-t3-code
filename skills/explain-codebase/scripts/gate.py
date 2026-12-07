@@ -29,7 +29,11 @@ import json
 import re
 from pathlib import Path
 
-ROW = re.compile(r"^\|?\s*\**([PGRNESC][\w:.\-]*)\**\s*\|\s*\**(wrong|unclear)\**\s*\|(.*?)\|(.*?)\|?\s*$", re.I)
+# "G8 | wrong | evidence | wording", with or without the outer pipes; the verdict
+# cell may carry more words ("Wrong: ends too early", "**unclear** - ...").
+ROW = re.compile(r"^\|?\s*\**([PGRNESC][\w:.\-]*)\**\s*\|\s*\**(wrong|unclear)\b[^|]*\|(.*?)\|(.*?)\|?\s*$", re.I)
+# Any line that starts like a claim row: an ID, then a pipe somewhere after it.
+ROWISH = re.compile(r"^\|?\s*\**[PGRNESC](\d|:)[\w:.\-]*\**(\s*\||\s+[^|]*\|)")
 
 
 def items(text: str) -> dict[str, tuple[str, str]]:
@@ -48,9 +52,22 @@ def items(text: str) -> dict[str, tuple[str, str]]:
     return out
 
 
+def lines(reply: str) -> list[str]:
+    """The reply's lines, without list markers ("- ", "* ", "1. ") in front of a row."""
+    return [re.sub(r"^(?:[-*+]|\d+[.)])\s+", "", l.strip()) for l in reply.split("\n")]
+
+
+def row(line: str):
+    """(id, verdict, evidence, wording) from one row, or None if any cell is missing or empty."""
+    m = ROW.match(line)
+    if not m:
+        return None
+    r = (m.group(1), m.group(2).lower(), m.group(3).strip(), m.group(4).strip().strip("*").strip())
+    return r if r[2] and r[3] else None
+
+
 def rows(reply: str) -> list[tuple[str, str, str, str]]:
-    return [(m.group(1), m.group(2).lower(), m.group(3).strip(), m.group(4).strip().strip("*").strip())
-            for m in (ROW.match(l.strip()) for l in reply.split("\n")) if m]
+    return [r for r in map(row, lines(reply)) if r]
 
 
 def norm(t: str) -> str:
@@ -115,11 +132,21 @@ def main() -> None:
         n = len(rounds)
         reply = args.reply.read_text()
         found = rows(reply)
+        unread = [l for l in lines(reply) if ROWISH.match(l) and not row(l)]
+        if unread:
+            raise SystemExit(f"{len(unread)} row(s) could not be read, for example: {unread[0][:120]!r}. "
+                             "Each row needs four filled cells, ID | wrong or unclear | evidence | wording "
+                             "(the wording may be 'cut'); fix the reply file, asking the auditor if a cell is missing, "
+                             "and run result again")
         if not found and not re.search(r"checked", reply, re.I):
             raise SystemExit("no rows (ID | wrong/unclear | evidence | wording) and no 'checked' line in the reply; "
                              "is this the auditor's answer?")
         (adir / f"result-{n}.md").write_text(reply)
-        print(f"round {n}: {len(found)} row(s): " + ", ".join(f"{i} {v}" for i, v, _, _ in found))
+        wrong = sum(1 for _, v, _, _ in found if v.lower() == "wrong")
+        print(f"round {n}: {len(found)} row(s) ({wrong} wrong, {len(found) - wrong} unclear): "
+              + ", ".join(f"{i} {v}" for i, v, _, _ in found))
+        print(f"pass --findings {wrong} to cross-check's record result (wrong rows only). "
+              "Running result again on this round replaces the attached reply.")
         return
 
     if args.cmd == "audited":
@@ -138,7 +165,7 @@ def main() -> None:
             sent_by_id = {cid: k for k, (cid, _) in items(p.read_text()).items()}
             for cid, verdict, _, wording in rows(replies[i].read_text()):
                 flagged += 1
-                if i == len(rounds):
+                if i == len(rounds) and norm(wording).rstrip(". ") not in ("", "cut"):   # "cut": the claim must go
                     last_words.append(norm(wording))
                 k = sent_by_id.get(cid)
                 if k is not None and k in now and cid not in rebut:

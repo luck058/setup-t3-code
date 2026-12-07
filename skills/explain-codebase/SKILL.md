@@ -74,9 +74,10 @@ file). `PY` is `~/.cache/explain-codebase/venv/bin/python`.
    finds: first the spec's shape, then the code anchors. Fix them and rebuild
    until it passes. Read its warnings too.
 7. **Check the page:** `PY scripts/shoot.py <folder>`. It visits every step at
-   laptop and phone size under the publishing site's security rules. Fix every
-   failure. Then look at **every** image in `<folder>/shots/`: one full-size
-   screenshot per chapter and size, and contact sheets showing every step.
+   laptop and phone size under the publishing site's security rules, once
+   more with the web font blocked. Fix every failure. Then look at every image
+   in `<folder>/shots/`: one full-size screenshot per chapter and size, and
+   contact sheets that show every step (the sheets are enough for the rest).
    Look for:
    - crowded or misleading drawings;
    - arrows whose meaning isn't obvious;
@@ -86,10 +87,10 @@ file). `PY` is `~/.cache/explain-codebase/venv/bin/python`.
 
    Fix what you see in the spec, rebuild, and run it again.
 8. **Listen** (narrated only): `PY scripts/hear.py <folder>`. It lists every
-   word the transcriber heard differently. Some are transcriber errors. For
-   real mispronunciations, such as names, abbreviations and code identifiers,
-   add a `lexicon` entry giving the spoken form. Rebuild, then run `shoot.py`
-   again.
+   word the transcriber heard differently, and marks steps whose differences
+   are probably the transcriber's. Add a `lexicon` entry (the spoken form)
+   only for a word it shows the voice saying wrong, such as a name, an
+   abbreviation or a code identifier. Rebuild, then run `shoot.py` again.
 9. **Proofread the claims yourself** before anyone else does. Go through
    `<folder>/claims.md` one item at a time. For each one, find the words in
    the cited lines that make it true. If you can't:
@@ -103,12 +104,14 @@ file). `PY` is `~/.cache/explain-codebase/venv/bin/python`.
    - "always" or "only" where the code has a condition;
    - glossary definitions that say more than the code.
 
-   Rebuild after your fixes.
+   Rebuild after your fixes, then run `shoot.py` again: the audit starts from
+   a page that passed it.
 10. **Audit the claims**, at most two rounds. See "Claims audit" below.
 11. **Publish.** First run `PY scripts/gate.py ready <folder>`. It refuses
     unless the current claims are the audited ones and the current page passed
     `shoot.py`; do what it says. Then publish the files it lists, and only
-    those, with the claude-artifacts `publish_files` tool.
+    those (`index.html`, and `audio.mp3` when narrated), with the
+    claude-artifacts `publish_files` tool.
     - Publish each file under its own name, with the title from the spec and
       the icon `book`.
     - Claude Code refuses files under `~/explanations`. Copy `out/` into your
@@ -118,7 +121,9 @@ file). `PY` is `~/.cache/explain-codebase/venv/bin/python`.
       so, and give the path to `out/index.html`.
 12. **Reply.** Give:
     - the link;
-    - the format and length;
+    - the format and length: narrated as m:ss (`duration` in `build.json`,
+      in seconds); steps as the number of steps and `minutes`, the reading
+      time;
     - the one operation followed;
     - what you checked, with the results:
       - the claims audit: rounds, claims checked, wrong ones fixed, and any
@@ -134,7 +139,8 @@ An independent model checks every claim against the code. Use the
 another provider and records the call. Use its mechanics: register the call,
 dispatch it, record the result.
 - Run its `record` script from inside the repository you are explaining.
-- Use mode `audit`.
+- Register each round as its own call: `--mode audit --phase review --origin
+  gate`. Use `--reconsider-of` only when you dispute a reply and ask again.
 - Use the brief below instead of its own.
 - Count each "wrong" row as severity `should` and each "unclear" row as
   `nit`; `--findings` is the number of wrong rows. The reply file you save
@@ -156,7 +162,8 @@ every flagged claim was dealt with. `gate.py ready` will not pass without it.
       resend the same payload; do not run `sent` again.
    4. Fix every row, "unclear" as well as "wrong": reword, cite better, or
       cut. Prefer the auditor's corrected wording. You may drop backticks and
-      quotation marks from it, since `gate.py` ignores them.
+      quotation marks from it, since `gate.py` ignores them. A box's claim
+      changes when its label, `sub`, `facts` or `about` changes.
    5. Rebuild and run `shoot.py` again.
 2. **Round 2, only what changed.**
    1. If you used the auditor's wording word for word for every fix, or cut
@@ -218,7 +225,9 @@ case.
 Only the claims that are wrong or unclear, one row each:
 ID | wrong / unclear | evidence (file:line) | a corrected wording that is
 true and about as short as the original, in plain spoken English: it is read
-aloud, so no backticks, code syntax, file paths or abbreviations
+aloud, so no backticks, code syntax, file paths or abbreviations, and no
+internal terms other than the glossary's. If no short wording is true, say
+"cut" instead
 Then one line: how many claims you checked. Under 600 words.
 ```
 

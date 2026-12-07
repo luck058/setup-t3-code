@@ -6,7 +6,9 @@ Serves out/ on 127.0.0.1 with the artifact viewer's content security policy, ope
 it in Chromium at laptop (1280x860) and phone (390x844) size, and visits every
 step and the map. Fails (exit 1) on: a console error or blocked load, a page
 wider than the screen, diagram labels or boxes on top of each other, diagram
-text too small to read, a highlighted box scrolled out of sight, a phone code
+text too small to read or spilling out of its box (also checked with the web font
+blocked, so the fallback font is used), a highlighted box scrolled out of sight,
+an empty line under the drawing on a step that highlights something, a phone code
 sheet that does not open, or (narrated)
 audio that does not load, does not play, or differs from the timeline by more
 than 0.5 s. Screenshots go to FOLDER/shots/: one full-size per chapter and
@@ -37,6 +39,27 @@ CSP = ("default-src 'none'; "
        "img-src 'self' data: blob:; media-src 'self' data: blob:; connect-src 'self'")
 MIN_FONT = 9.0     # px on screen, diagram text
 SIZES = {"laptop": {"width": 1280, "height": 860}, "phone": {"width": 390, "height": 844}}
+
+
+def merged(fails: list[tuple[str, str, int | None]]) -> list[str]:
+    """One line per (size, problem): "laptop steps 3-45 (43 steps): ..."."""
+    groups: dict[tuple[str, str], list[int | None]] = {}
+    for size, msg, step in fails:
+        groups.setdefault((size, msg), []).append(step)
+    out = []
+    for (size, msg), at in groups.items():
+        nums = sorted({a for a in at if a is not None})
+        if not nums:
+            out.append(f"{size}: {msg}")
+            continue
+        runs, start = [], nums[0]
+        for a, b in zip(nums, nums[1:] + [None]):
+            if b != a + 1:
+                runs.append(f"{start}" if start == a else f"{start}-{a}")
+                start = b
+        where = ("step " if len(nums) == 1 else "steps ") + ", ".join(runs) + (f" ({len(nums)} steps)" if len(nums) > 2 else "")
+        out.append(f"{size} {where}: {msg}")
+    return out
 
 
 def sheets(browser, name: str, thumbs: list[tuple[int, bytes]], shots: Path, big: bool = False) -> list[str]:
@@ -86,7 +109,7 @@ def main() -> None:
     srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Handler, directory=str(folder / "out")))
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     base = f"http://127.0.0.1:{srv.server_address[1]}/index.html"
-    fails: list[str] = []
+    fails: list[tuple[str, str, int | None]] = []   # (size, problem, step or None)
     notes: list[str] = []
     taken: list[str] = []
 
@@ -106,30 +129,36 @@ def main() -> None:
                 page.screenshot(path=str(path))
                 taken.append(str(path))
 
-            def overflow(where: str) -> None:
+            def fail(msg: str, step: int | None = None, where: str = "") -> None:
+                fails.append((name, f"{where}: {msg}" if where else msg, step))
+
+            def overflow(step: int | None = None, where: str = "") -> None:
                 sw = page.evaluate("document.documentElement.scrollWidth")
                 if sw > vp["width"]:
-                    fails.append(f"{name} {where}: page is {sw}px wide on a {vp['width']}px screen")
+                    fail(f"page is {sw}px wide on a {vp['width']}px screen", step, where)
 
-            def diagram(where: str) -> None:
+            def diagram(step: int | None = None, where: str = "") -> None:
                 ov = page.evaluate("__explainer.overlaps()")
                 if ov:
-                    fails.append(f"{name} {where}: overlapping: {'; '.join(ov[:4])}{' …' if len(ov) > 4 else ''}")
+                    fail(f"overlapping: {'; '.join(ov[:4])}{' …' if len(ov) > 4 else ''}", step, where)
                 mf = page.evaluate("__explainer.minFont()")
                 if mf is not None and mf < MIN_FONT:
-                    fails.append(f"{name} {where}: diagram text is {math.floor(mf * 100) / 100:.2f}px tall on screen, under the {MIN_FONT:.1f}px minimum; "
-                                 "use fewer boxes, fewer labelled arrows in a row, or shorter labels in this diagram")
+                    fail(f"diagram text is {math.floor(mf * 100) / 100:.2f}px tall on screen, under the {MIN_FONT:.1f}px minimum; "
+                         "use fewer boxes, fewer labelled arrows in a row, or shorter labels in this diagram", step, where)
                 off = page.evaluate("__explainer.offscreen()")
                 if off:
-                    fails.append(f"{name} {where}: the highlighted {off} is outside the visible diagram; "
-                                 "focus fewer things, or put the step's main subject first in focus")
+                    fail(f"the highlighted {off} is outside the visible diagram; "
+                         "focus fewer things, or put the step's main subject first in focus", step, where)
+                spill = page.evaluate("__explainer.textOverflow()")
+                if spill:
+                    fail(f"text spills out of its box: {'; '.join(spill[:3])}{' …' if len(spill) > 3 else ''}", step, where)
 
             # cover
             page.goto(base + "?v=cover")
             page.evaluate("__explainer.ready")
             page.wait_for_timeout(300)
             shot("0-cover")
-            overflow("cover")
+            overflow(where="cover")
 
             thumbs: list[tuple[int, bytes]] = []
             code_thumbs: list[tuple[int, bytes]] = []
@@ -145,19 +174,20 @@ def main() -> None:
             for i in range(n):
                 page.evaluate(f"__explainer.go({i})")
                 page.wait_for_timeout(40)
-                where = f"step {i + 1}"
-                overflow(where)
-                diagram(where)
+                overflow(i + 1)
+                diagram(i + 1)
+                if page.evaluate(f"__explainer.focused({i})") and not page.evaluate("__explainer.nowText()"):
+                    fail("the line under the drawing is empty on a step that highlights something", i + 1)
                 if name == "phone" and page.evaluate(f"__explainer.hasCode({i})"):
                     try:
                         page.click("#codebtn", timeout=3000)   # a real tap: fails if the button is hidden or covered
                     except Exception:
-                        fails.append(f"{name} {where}: the Show the code button cannot be tapped")
+                        fail("the Show the code button cannot be tapped", i + 1)
                     page.wait_for_timeout(30)
                     h = page.evaluate("document.getElementById('code').getBoundingClientRect().height")
                     if h < 80:
-                        fails.append(f"{name} {where}: code sheet did not open")
-                    overflow(where + " (code open)")
+                        fail("code sheet did not open", i + 1)
+                    overflow(i + 1, "code open")
                     code_thumbs.append((i + 1, page.screenshot()))
                     page.evaluate("__explainer.closeCode()")
                 if i in mids:
@@ -168,14 +198,14 @@ def main() -> None:
             page.goto(base + "?v=map#map")
             page.evaluate("__explainer.ready")
             page.wait_for_timeout(200)
-            overflow("map")
-            diagram("map")
+            overflow(where="map")
+            diagram(where="map")
             shot("map")
             node = page.query_selector(".map .node")
             if node:
                 node.click()
                 page.wait_for_timeout(150)
-                overflow("map, box tapped")
+                overflow(where="map, box tapped")
                 shot("map-tapped")
 
             # narration
@@ -185,27 +215,41 @@ def main() -> None:
                 try:
                     page.wait_for_function("document.getElementById('au').readyState >= 1", timeout=8000)
                 except Exception:
-                    fails.append(f"{name}: audio did not load")
+                    fail(f"audio did not load")
                 d = page.evaluate("document.getElementById('au').duration")
                 want = page.evaluate("__explainer.duration")   # the timeline the page actually uses
                 if not isinstance(d, (int, float)) or d != d or d == float("inf"):
-                    fails.append(f"{name}: audio duration is {d!r}, not a number")
+                    fail(f"audio duration is {d!r}, not a number")
                 elif not isinstance(want, (int, float)) or abs(d - want) > 0.5:
-                    fails.append(f"{name}: audio is {d:.2f}s but the page's timeline is {want}s")
+                    fail(f"audio is {d:.2f}s but the page's timeline is {want}s")
                 elif abs(want - info["duration"]) > 0.01:
-                    fails.append(f"{name}: the page's timeline ({want}s) is not the build's ({info['duration']}s); rebuild")
+                    fail(f"the page's timeline ({want}s) is not the build's ({info['duration']}s); rebuild")
                 page.click("#play")
                 page.wait_for_timeout(1500)
                 t = page.evaluate("document.getElementById('au').currentTime")
                 if not t or t < 0.5:
-                    fails.append(f"{name}: audio did not play (position {t})")
+                    fail(f"audio did not play (position {t})")
                 page.evaluate("document.getElementById('au').pause()")
                 shot("watch")
             if errors:
-                fails += [f"{name}: console: {e}" for e in dict.fromkeys(errors)]
+                for e in dict.fromkeys(errors):
+                    fail(f"console: {e}")
             taken += sheets(browser, name, thumbs, shots)
             taken += sheets(browser, name + "-code", code_thumbs, shots, big=True)
-            notes.append(f"{name}: {n} steps checked; diagram direction at last step {page.evaluate('__explainer.state().dir')}")
+            notes.append(f"{name}: {n} steps checked")
+            ctx.close()
+
+            # the fallback font is wider than the web font: every box's text must still fit
+            ctx = browser.new_context(viewport=vp, reduced_motion="reduce")
+            ctx.route("**/fonts.g*/**", lambda r: r.abort())
+            page = ctx.new_page()
+            page.goto(base + "?v=nofont#read")
+            page.evaluate("__explainer.ready")
+            for i in range(n):
+                page.evaluate(f"__explainer.go({i})")
+                spill = page.evaluate("__explainer.textOverflow()")
+                if spill:
+                    fail(f"with the web font blocked, text spills out of its box: {'; '.join(spill[:3])}", i + 1)
             ctx.close()
         browser.close()
     srv.shutdown()
@@ -214,8 +258,8 @@ def main() -> None:
         print(x)
     print(f"{len(taken)} screenshots in {shots}: look at each one")
     if fails:
-        print(f"FAILED {len(fails)} check(s):")
-        for f in fails:
+        print(f"FAILED {len(merged(fails))} check(s):")
+        for f in merged(fails):
             print("  -", f)
         raise SystemExit(1)
     (folder / "checks.json").write_text(json.dumps({"page_sha256": info["page_sha256"], "render": "pass"}))

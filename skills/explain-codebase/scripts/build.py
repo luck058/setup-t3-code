@@ -4,10 +4,11 @@
 
 Run it with the cache's Python (~/.cache/explain-codebase/venv/bin/python).
 Reads the spec, checks it (exit 1 with every problem listed), reads cited code
-from the repo at its current commit, speaks the narration locally with Piper,
-and writes, next to the spec (or into --out):
+from the repo at its current commit, lays out every diagram for a laptop and a
+phone (layout.py), speaks the narration locally with Piper, and writes, next to
+the spec (or into --out):
 
-    out/index.html, out/elk.js, out/audio.mp3   the page: publish exactly these
+    out/index.html, out/audio.mp3   the page: publish exactly these
     claims.md      every claim the page makes, beside the code it cites: audit this
     build.json     commit, claims and page hashes, timings and the spoken text
 
@@ -33,6 +34,8 @@ from pathlib import Path
 
 import yaml
 
+from layout import MAX_DEPTH, layout, text_w
+
 SKILL = Path(__file__).resolve().parent.parent
 CACHE = Path(os.environ.get("EXPLAIN_CACHE", Path.home() / ".cache/explain-codebase"))
 VOICE = CACHE / "voices/en_US-lessac-high.onnx"
@@ -41,6 +44,11 @@ NODE_KINDS = ("code", "external", "person")
 # size: (min minutes, max minutes, max steps). Over the maximum fails the build: a longer page
 # means more claims to get wrong and a longer audit. Cut detail rather than stretch.
 SIZES = {"function": (0.5, 3, 12), "feature": (2, 6, 28), "codebase": (5, 9, 45)}
+# the diagram's share of a 1280x860 laptop screen, and the smallest text allowed on screen
+# The laptop drawing area at 1280x860, measured, less room for a Now line on two lines; a close-up
+# also has its path above it. The player pads the drawing by 6px on each side. 11.5px is the
+# smallest text drawn in a diagram.
+BOARD_W, BOARD_H, BOARD_H_CLOSEUP, BOARD_PAD, MIN_TEXT, SMALLEST_TEXT = 800, 640, 600, 12, 9.0, 11.5
 STEP_GAP, CHAPTER_GAP = 0.45, 1.1
 
 problems: list[str] = []
@@ -82,10 +90,36 @@ def ids(v, where: str) -> list[str]:
     return v
 
 
+def resolve_uses(spec: dict) -> None:
+    """`- use: build` in a close-up copies the map's box 'build' (its text, file and about); it may add `group`."""
+    diagrams = spec.get("diagrams") if isinstance(spec.get("diagrams"), dict) else {}
+    mp = diagrams.get(spec.get("map")) or {}
+    by_id = {n.get("id"): n for n in mp.get("nodes") or [] if isinstance(n, dict)}
+    for did, g in diagrams.items():
+        if not isinstance(g, dict) or not isinstance(g.get("nodes"), list):
+            continue
+        for i, n in enumerate(g["nodes"]):
+            if not isinstance(n, dict) or "use" not in n:
+                continue
+            w = f"diagrams.{did}.nodes[{i}]"
+            if did == spec.get("map"):
+                bad(f"{w}.use: only a close-up reuses boxes from the map diagram")
+            elif n["use"] not in by_id:
+                bad(f"{w}.use: '{n['use']}' is not a box on the map diagram '{spec.get('map')}'")
+            elif set(n) - {"use", "group"}:
+                bad(f"{w}: a reused box takes only 'use' and 'group' (its text comes from the map)")
+            else:
+                src = by_id[n["use"]]
+                g["nodes"][i] = {**{k: v for k, v in src.items() if k != "group"},
+                                 **({"group": n["group"]} if "group" in n else {}), "_use": True}
+
+
 def check_spec(spec: dict) -> None:
     keys(spec, "spec", ("title", "repo", "map", "size", "diagrams", "chapters"),
          ("summary", "format", "lexicon", "glossary"))
     text(spec.get("title"), "title")
+    if spec.get("summary") is not None and not isinstance(spec["summary"], str):
+        bad("summary: one line of text")
     if spec.get("format", "narrated") not in ("narrated", "steps"):
         bad(f"format: '{spec.get('format')}' not one of narrated, steps")
     if spec.get("size") not in SIZES:
@@ -100,17 +134,38 @@ def check_spec(spec: dict) -> None:
         diagrams = {}
     for did, g in diagrams.items():
         w = f"diagrams.{did}"
-        if not keys(g, w, ("nodes", "edges"), ("title", "groups")):
+        if not keys(g, w, ("nodes", "edges"), ("title", "groups", "rows", "detail_of")):
             continue
-        groups = set()
+        groups = {}
         for i, gr in enumerate(g.get("groups") or []):
-            if keys(gr, f"{w}.groups[{i}]", ("id", "label"), ()):
-                groups.add(gr["id"])
+            if keys(gr, f"{w}.groups[{i}]", ("id", "label"), ("sub", "parent", "rows")):
+                groups[gr["id"]] = gr
+                if gr.get("sub") and len(gr["sub"]) > 40:
+                    bad(f"{w}.groups[{i}].sub: at most 40 characters")
+        for gid, gr in groups.items():
+            chain, p = [gid], gr.get("parent")
+            while p is not None:
+                if p not in groups:
+                    bad(f"{w}: group '{gid}' has parent '{p}', which is not a group of this diagram")
+                    break
+                if p in chain:
+                    bad(f"{w}: groups {' > '.join(chain + [p])} contain each other")
+                    break
+                chain.append(p)
+                p = groups[p].get("parent")
+            if len(chain) > MAX_DEPTH:
+                bad(f"{w}: group '{gid}' is {len(chain)} groups deep; at most {MAX_DEPTH} (it must fit a phone)")
         seen = set()
         for i, n in enumerate(g.get("nodes") or []):
             nw = f"{w}.nodes[{i}]"
-            if not keys(n, nw, ("id", "label"), ("sub", "kind", "group", "about", "ref")):
+            if not keys(n, nw, ("id", "label"), ("sub", "kind", "group", "about", "ref", "facts", "_use")):
                 continue
+            facts = n.get("facts")
+            if facts is not None:
+                if not isinstance(facts, list) or not all(isinstance(f, str) and f.strip() for f in facts):
+                    bad(f"{nw}.facts: a list of short texts")
+                elif len(facts) > 2 or any(len(f) > 40 for f in facts):
+                    bad(f"{nw}.facts: at most 2, each at most 40 characters (a few words each)")
             if n["id"] in seen or n["id"] in groups:
                 bad(f"{nw}: id '{n['id']}' used twice")
             seen.add(n["id"])
@@ -124,7 +179,20 @@ def check_spec(spec: dict) -> None:
             if n.get("ref") is not None:
                 check_ref(n["ref"], f"{nw}.ref")
         if len(seen) > 12:
-            bad(f"{w}: {len(seen)} boxes; at most 12 (aim for 6-9; split it, or leave detail to a chapter diagram)")
+            bad(f"{w}: {len(seen)} boxes; at most 12 (aim for 6-9; split it, or leave detail to a close-up diagram)")
+        members = {None: [n.get("id") for n in g.get("nodes") or [] if isinstance(n, dict) and not n.get("group")]
+                   + [gid for gid, gr in groups.items() if not gr.get("parent")]}
+        for gid in groups:
+            members[gid] = [n.get("id") for n in g.get("nodes") or [] if isinstance(n, dict) and n.get("group") == gid] \
+                + [x for x, gr in groups.items() if gr.get("parent") == gid]
+        for cid, rows in [(None, g.get("rows"))] + [(gid, gr.get("rows")) for gid, gr in groups.items()]:
+            check_rows(rows, members.get(cid, []), f"{w}.rows" if cid is None else f"{w}.groups[{cid}].rows")
+        if g.get("detail_of") is not None and spec.get("map") in diagrams:
+            mp_ids = {n.get("id") for n in diagrams[spec["map"]].get("nodes") or [] if isinstance(n, dict)}
+            if did == spec.get("map"):
+                bad(f"{w}.detail_of: the map diagram is the overview; only a close-up has detail_of")
+            elif g["detail_of"] not in mp_ids:
+                bad(f"{w}.detail_of: '{g['detail_of']}' is not a box on the map diagram '{spec['map']}'")
         for i, e in enumerate(g.get("edges") or []):
             ew = f"{w}.edges[{i}]"
             if not keys(e, ew, ("id", "from", "to", "kind", "label"), ("ref",)):
@@ -169,7 +237,32 @@ def check_spec(spec: dict) -> None:
         if not isinstance(ch["steps"], list) or not ch["steps"]:
             bad(f"{cw}.steps: expected at least one step")
             continue
+        if len(ch["steps"]) < 4:
+            warnings.append(f"{cw}: {len(ch['steps'])} steps; a chapter reads best with 4-12 (merge it into a neighbour)")
+        if ch["diagram"] == spec.get("map"):
+            run, last = [], None
+            for si, s in enumerate(ch["steps"] + [{}]):
+                f = [x for x in (s.get("focus") or []) if x in {n.get("id") for n in g.get("nodes") or []}] if isinstance(s, dict) else []
+                one = f[0] if len(f) == 1 else None
+                if one and one == last:
+                    run.append(si)
+                else:
+                    if len(run) >= 3:
+                        warnings.append(f"{cw}: steps {run[0] + 1}-{run[-1] + 1} all light up '{last}' on the overview; "
+                                        f"give this chapter a close-up (a diagram with detail_of: {last}) so each step shows its own part")
+                    run, last = ([si], one) if one else ([], None)
         uses_show = any(isinstance(s, dict) and s.get("show") for s in ch["steps"])
+        parent_of = {n.get("id"): n.get("group") for n in g.get("nodes") or [] if isinstance(n, dict)}
+        parent_of |= {gr.get("id"): gr.get("parent") for gr in g.get("groups") or [] if isinstance(gr, dict)}
+
+        def in_group(x, gid):   # box or group x sits somewhere inside group gid
+            seen_up = set()
+            while x is not None and x not in seen_up:
+                seen_up.add(x)
+                x = parent_of.get(x)
+                if x == gid:
+                    return True
+            return False
         shown: set = set()
         ends = {e.get("id"): (e.get("from"), e.get("to")) for e in g.get("edges") or []}
         visible = lambda x: not uses_show or (x in shown and all(n in shown for n in ends.get(x, ())))
@@ -182,10 +275,13 @@ def check_spec(spec: dict) -> None:
                 if x in known and not visible(x):
                     bad(f"{sw}: '{x}' is highlighted but not shown yet in this chapter; add it (and an arrow's two boxes) to show")
             text(s.get("say"), f"{sw}.say")
+            gids = {gr.get("id") for gr in g.get("groups") or [] if isinstance(gr, dict)}
             for k in ("show", "focus"):
                 for x in ids(s.get(k), f"{sw}.{k}"):
-                    if x not in known:
-                        bad(f"{sw}.{k}: '{x}' is not a box or arrow in diagram {ch['diagram']}")
+                    if x not in known and not (k == "focus" and x in gids):
+                        bad(f"{sw}.{k}: '{x}' is not a box or arrow{' or group' if k == 'focus' else ''} in diagram {ch['diagram']}")
+                    elif k == "focus" and x in gids and uses_show and not any(in_group(n, x) for n in shown):
+                        bad(f"{sw}: group '{x}' is highlighted but none of its boxes is shown yet in this chapter; add one to show")
             mv = s.get("move")
             if mv is not None:
                 if isinstance(mv, list):
@@ -197,9 +293,12 @@ def check_spec(spec: dict) -> None:
                         bad(f"{sw}.move.token: at most 24 characters")
             if s.get("code") is not None:
                 c = s["code"]
+                lit_nl(c, f"{sw}.code")
                 if keys(c, f"{sw}.code", ("file", "find", "mark"), ("lines",)):
                     if not isinstance(c.get("lines", 10), int) or not 1 <= c.get("lines", 10) <= 30:
                         bad(f"{sw}.code.lines: a whole number from 1 to 30")
+                    elif c.get("lines", 10) > 12:
+                        warnings.append(f"{sw}.code.lines: {c['lines']} lines; 12 or fewer, with the marked lines near the top, read best")
                     if not (isinstance(c.get("mark"), list) and c["mark"] and all(isinstance(x, str) and x.strip() for x in c["mark"])):
                         bad(f"{sw}.code.mark: a non-empty list of text found on the lines to highlight")
             for ri, r in enumerate(s.get("refs") or []):
@@ -214,6 +313,39 @@ def check_spec(spec: dict) -> None:
 
 def check_ref(r, where: str) -> None:
     keys(r, where, ("file", "find"), ("lines",))
+    lit_nl(r, where)
+
+
+def lit_nl(r, where: str) -> None:
+    if isinstance(r, dict) and isinstance(r.get("find"), str) and "\\n" in r["find"]:
+        warnings.append(f"{where}.find: contains a backslash and n, not a line break; "
+                        "write it in double quotes (\"...\\n...\") so YAML turns it into a line break")
+
+
+def check_rows(rows, members: list, where: str) -> None:
+    """Rows hold this container's own members; a repeated id must fill a rectangle."""
+    if rows is None:
+        return
+    if not isinstance(rows, list) or not rows or not all(isinstance(r, list) and r for r in rows):
+        bad(f"{where}: a list of rows, each a list of ids (\".\" for an empty cell)")
+        return
+    cells: dict = {}
+    for r, row in enumerate(rows):
+        for c, x in enumerate(row):
+            if x in (".", None):
+                continue
+            if not isinstance(x, str) or x not in members:
+                bad(f"{where}: '{x}' is not a box or group directly inside this container (members: {', '.join(map(str, members))})")
+                continue
+            cells.setdefault(x, set()).add((r, c))
+    for x, cs in cells.items():
+        r0, r1 = min(r for r, _ in cs), max(r for r, _ in cs)
+        c0, c1 = min(c for _, c in cs), max(c for _, c in cs)
+        if len(cs) != (r1 - r0 + 1) * (c1 - c0 + 1):
+            bad(f"{where}: '{x}' appears in cells that do not form one block; repeat an id only in neighbouring cells")
+    missing = [m for m in members if m not in cells]
+    if missing:
+        bad(f"{where}: {', '.join(missing)} not placed; every member of a container with rows needs a cell")
 
 
 # ---------- reading code at a commit
@@ -313,6 +445,7 @@ def main() -> None:
         raise SystemExit(f"spec is not valid YAML: {e}")
     if not isinstance(spec, dict):
         raise SystemExit("spec: expected a mapping at the top")
+    resolve_uses(spec)
     check_spec(spec)
     if problems:
         fail()
@@ -338,12 +471,15 @@ def main() -> None:
     for did, g in spec["diagrams"].items():
         nodes = []
         for n in g["nodes"]:
-            out = {k: n[k] for k in ("id", "label", "sub", "kind", "group", "about") if k in n}
+            out = {k: n[k] for k in ("id", "label", "sub", "kind", "group", "about", "facts") if k in n}
+            if n.get("_use"):
+                out["_use"] = out["fromMap"] = True
             if n.get("ref"):
                 c = cite(n["ref"], f"diagrams.{did}.nodes[{n['id']}].ref")
                 if c:
                     out["at"] = {"file": c["file"], "line": c["line"], "url": c["url"]}
                     out["_cite"] = c
+                out["ref"] = {"file": n["ref"]["file"]}
             nodes.append(out)
         edges = []
         for e in g["edges"]:
@@ -353,7 +489,34 @@ def main() -> None:
                 if c:
                     out["_cite"] = c
             edges.append(out)
-        diagrams[did] = {"title": g.get("title", did), "groups": g.get("groups") or [], "nodes": nodes, "edges": edges}
+        d = {"title": g.get("title", did), "groups": g.get("groups") or [], "rows": g.get("rows"),
+             "nodes": nodes, "edges": edges}
+        if g.get("detail_of"):
+            d["detail_of"] = g["detail_of"]
+        tokens: dict[str, str] = {}   # arrow -> widest token moving along it, so the layout leaves room
+        for ch in spec["chapters"]:
+            for s in ch["steps"] if ch["diagram"] == did else []:
+                mv = s.get("move")
+                if isinstance(mv, dict) and mv.get("token"):
+                    t = tokens.get(mv["edge"], "")
+                    if text_w(mv["token"], 12.5, 600) > text_w(t, 12.5, 600):
+                        tokens[mv["edge"]] = mv["token"]
+        lay = {}
+        for size, wide in (("wide", True), ("narrow", False)):
+            L = layout(d, wide, tokens)
+            for msg in L.pop("problems"):
+                bad(f"diagrams.{did} ({'laptop' if wide else 'phone'} layout): {msg}")
+            lay[size] = L
+        W, H = lay["wide"]["w"], lay["wide"]["h"]
+        bh = BOARD_H_CLOSEUP if g.get("detail_of") else BOARD_H
+        scale = min(1.15, BOARD_W / (W + BOARD_PAD), bh / (H + BOARD_PAD))
+        if SMALLEST_TEXT * scale < MIN_TEXT:
+            k = SMALLEST_TEXT / MIN_TEXT
+            bad(f"diagrams.{did}: laid out for a laptop it is {W:.0f}x{H:.0f}px, so its smallest text would be "
+                f"{SMALLEST_TEXT * scale:.1f}px on screen (at least {MIN_TEXT:.0f}); it fits {BOARD_W * k - BOARD_PAD:.0f}x"
+                f"{bh * k - BOARD_PAD:.0f}. Use more rows and fewer columns, shorter facts, or move detail to a close-up")
+        d["layout"] = lay
+        diagrams[did] = d
 
     chapters = []
     for ci, ch in enumerate(spec["chapters"]):
@@ -398,7 +561,6 @@ def main() -> None:
     if out.exists():
         shutil.rmtree(out)
     out.mkdir()
-    shutil.copy(CACHE / "lib/elk.bundled.js", out / "elk.js")
 
     # narration and timing
     duration = None
@@ -446,18 +608,22 @@ def main() -> None:
     # the page
     strip = lambda d: {k: v for k, v in d.items() if not k.startswith("_")}
     data = {
-        "title": spec["title"], "summary": spec.get("summary", ""), "format": fmt,
+        "title": spec["title"], "summary": spec.get("summary") or "", "format": fmt,
         "audio": "audio.mp3" if duration else None, "duration": duration, "readMinutes": round(words / 190, 1),
         "map": spec["map"], "glossary": glossary,
-        "diagrams": {did: {**g, "nodes": [strip(n) for n in g["nodes"]], "edges": [strip(e) for e in g["edges"]]}
-                     for did, g in diagrams.items()},
+        "diagrams": {did: {**{k: v for k, v in g.items() if k != "rows"}, "nodes": [strip(n) for n in g["nodes"]],
+                           "edges": [strip(e) for e in g["edges"]]} for did, g in diagrams.items()},
         "chapters": [{"title": c["title"], "diagram": c["diagram"], "start": c.get("start"),
                       "steps": [strip(s) for s in c["steps"]]} for c in chapters],
         "snippets": snippets, "commit": None if repo.working_tree else repo.commit,
     }
     blob = json.dumps(data, ensure_ascii=False).replace("</", "<\\/")
     html = (SKILL / "player/index.html").read_text()
-    html = html.replace("__TITLE__", esc(spec["title"])).replace("__DATA__", blob)
+    search = (f"{spec['title']}. {(spec.get('summary') or '').strip()} A {'narrated, ' if fmt == 'narrated' else ''}step-by-step walkthrough of how this code "
+              "works, drawn as a diagram of its parts with the part under discussion highlighted; it can also be read "
+              "step by step or explored as a map.")
+    html = html.replace("__TITLE__", esc(spec["title"])).replace("__SEARCH__", esc(search[:590]).replace('"', "&quot;"))
+    html = html.replace("__DATA__", blob)
     (out / "index.html").write_text(html)
 
     # claims for the audit
@@ -509,11 +675,22 @@ def claims_md(spec, diagrams, chapters, glossary, repo) -> str:
         L += [""]
     for did, g in diagrams.items():
         L += [f"## Diagram {did}: {g['title']}", ""]
+        if g.get("detail_of"):
+            L += [f"(A close-up of the map's box '{g['detail_of']}'. Boxes marked 'from the map' are checked there.)"]
+        glab = {gr["id"]: gr["label"] for gr in g["groups"]}
         for gr in g["groups"]:
-            L += [f"- R:{did}.{gr['id']} Shaded area labelled \"{gr['label']}\" holding: " +
-                  ", ".join(n["label"] for n in g["nodes"] if n.get("group") == gr["id"])]
+            inside = [n["label"] for n in g["nodes"] if n.get("group") == gr["id"]] + \
+                [x["label"] for x in g["groups"] if x.get("parent") == gr["id"]]
+            L += [f"- R:{did}.{gr['id']} Box labelled \"{gr['label']}\"" + (f" ({gr['sub']})" if gr.get("sub") else "") +
+                  (f", inside \"{glab[gr['parent']]}\"" if gr.get("parent") else "") + " holding: " + ", ".join(inside)]
         for n in g["nodes"]:
+            if n.get("_use"):
+                L += [f"- N:{did}.{n['id']} **{n['label']}** (from the map" +
+                      (f"; drawn inside \"{glab[n['group']]}\")" if n.get("group") else ")")]
+                continue
             desc = " — ".join(x for x in (n.get("sub"), n.get("about")) if x)
+            if n.get("facts"):
+                desc += " — facts shown in the box: " + "; ".join(n["facts"])
             L += [f"- N:{did}.{n['id']} **{n['label']}**" + (f": {desc}" if desc else "") +
                   ("" if n.get("_cite") or n.get("kind") in ("external", "person") else "  (uncited)")]
             if n.get("_cite"):

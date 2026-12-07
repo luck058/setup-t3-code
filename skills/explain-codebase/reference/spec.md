@@ -18,16 +18,27 @@ glossary:                   # each internal term the page uses, in plain words
 diagrams:
   overview:
     title: The parts of wf
-    groups:                 # optional shaded areas
-      - {id: core, label: The driver}
+    rows:                   # where each box or group sits (see "Layout" below)
+      - [you, wf]
+      - [github, wf]
+    groups:                 # optional boxes that hold other boxes
+      - id: wf
+        label: wf           # a shaded box drawn around its members
+        sub: src/wf         # optional, 40 characters at most
+        rows: [[driver], [stages]]   # optional: where its own members sit
+      - id: stages
+        label: The stages
+        parent: wf          # a group inside a group; at most 3 deep
+        rows: [[planning, build]]
     nodes:
       - id: driver          # letters, digits, - and _
         label: Driver       # a name the reader can say
         sub: decides what happens next   # optional, a few words (60 characters at most)
         kind: code          # code (default) | external (outside this codebase) | person
-        group: core         # optional
+        group: wf           # optional: the group it sits in
+        facts: ["one stage at a time", "stops at each approval"]   # optional, shown in the box on a laptop
         about: Plain Python that moves a run from step to step and calls each stage.  # required on the map's diagram
-        ref: {file: src/wf/driver.py, find: "class Driver"}    # optional evidence
+        ref: {file: src/wf/driver.py, find: "class Driver"}    # optional evidence; its file shows in the box
     edges:
       - id: plan-call
         from: driver
@@ -67,26 +78,75 @@ that a diagram uses.
 | `writes` | dash-dot line, filled head | A writes or saves to B |
 | `alerts` | long orange dashes, filled head | A notifies B (a message, alert or comment) |
 
+## Layout
+
+The build places every box itself; the page draws what it placed.
+
+- **`rows`** is a grid of ids, on the diagram for its top-level members and on
+  each group for its own members. Write an id in neighbouring cells to make it
+  span them, across or down; the cells must form a rectangle. `.` is an empty
+  cell. Every member must be placed, and only members. Without `rows`, members
+  sit in one row in the order they are declared.
+- **A group** is drawn as a shaded box around its members. A box joins one
+  with `group`; a group joins another with `parent`. Number stages in their
+  labels ("4  Acceptance") when order matters.
+- **On a phone** every container's members are stacked in the order they are
+  declared, so declare them in reading order. A box there shows its label and
+  `sub`; `facts` and the file show only on a laptop. An arrow label that does
+  not fit on a phone is left off: the line under the drawing says the arrow in
+  full whenever a step is about it.
+- The build fails if a laptop label has no room, or if the drawing is so big
+  that its text would show under 9px on a laptop.
+
+## Close-ups
+
+A **close-up** is a diagram with `detail_of: <a box on the map>`. It shows
+that box's inner steps, with the outside boxes they talk to. The page shows
+the path back to the overview above the drawing.
+
+```yaml
+  inside-checkout:
+    detail_of: checkout     # a box on the map diagram
+    rows: [[steps, .], [steps, gateway]]
+    groups: [{id: steps, label: checkout(), sub: in this order, rows: [[pay], [keep]]}]
+    nodes:
+      - {id: pay, label: 1  Charge, group: steps, ref: {file: shop.py, find: "gateway.charge("}}
+      - use: gateway        # the map's box, copied: same label, sub, kind and about
+```
+
+`use` copies a box from the map diagram; only `group` may be added to it. Its
+claims are checked once, on the map.
+
 ## What the build checks
 
 - Keys, types and ids; every `show`, `focus` and `move` id exists in the
   chapter's diagram. `move` is one mapping, not a list.
-- Each diagram has at most 12 boxes. Every box on the `map` diagram has
-  `about`.
+- Each diagram has at most 12 boxes, and groups at most 3 deep. Every box on
+  the `map` diagram has `about`. `facts`: at most 2, each 40 characters at
+  most.
+- `rows` as described under "Layout".
 - The step count and the length are within the limits for `size` (SKILL.md
   step 1).
 - Every step that is not `framing` has `code` or `refs`.
 - Every `find` text occurs exactly once in its file at the commit. Every
   `code` has at least one `mark`, and each one is on a line shown.
 - Each glossary term appears in the narration (a warning).
+- Warnings, too: a chapter of fewer than 4 steps; three or more steps in a row
+  that light up the same single box on the overview (give that box a
+  close-up); a code excerpt over 12 lines.
 
 ## How a step is shown
 
 - **`show`** reveals boxes and arrows cumulatively within a chapter. If no
   step in a chapter uses `show`, the whole diagram shows from the start. An
-  arrow appears once both its ends are shown and the arrow itself is listed.
-- **`focus`** turns boxes and arrows yellow and dims the rest. The arrow named
-  in `move` is focused automatically.
+  arrow appears once both its ends are shown and the arrow itself is listed. A
+  group shows while any box inside it shows.
+- **`focus`** turns boxes, arrows and groups yellow and dims the rest. The
+  arrow named in `move` is focused automatically. What earlier steps of the
+  chapter focused stays undimmed, outlined, so the path so far stays visible.
+- **The line under the drawing** says the step's first focused arrow in full
+  ("Driver → asks for a plan → Planning"), or else its first focused box and
+  `sub`.
 - **Glossary terms** in a step's text are underlined, and tapping one shows
   its definition.
 - **Code** is cut from the file at the commit, so its line numbers are real.

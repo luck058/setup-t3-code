@@ -4,19 +4,20 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>__TITLE__</title>
+<meta name="claude:search" content="__SEARCH__">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
 <style>
 /* VOICE    calm, exact: an engineer showing a colleague around a building.
    IDEA     an architect's drawing set: one exact plan, read with a legend, a pointer on the part under discussion.
-   PICTURE  the system diagram, laid out by ELK, large; the part being talked about turns safety yellow.
+   PICTURE  the system diagram, boxes inside boxes, laid out at build time; the part being talked about turns safety yellow.
    COLOUR   white and black, concrete planes for groups, safety yellow only for "this one"; night #1a1a19.
    TYPE     Hanken Grotesk throughout, IBM Plex Mono for code. LAYOUT: drawing left, words and code right; stacked on a phone. */
 :root{color-scheme:light dark;
  --bg:light-dark(#ffffff,#1a1a19);--ink:light-dark(#111111,#ecece8);--mute:light-dark(#5c5c58,#a3a39d);
  --plane:light-dark(#ececea,#262624);--plane2:light-dark(#d8d8d4,#33332f);--node:light-dark(#ffffff,#20201e);
- --line:light-dark(#3a3a37,#bdbdb6);--hot:#ffe600;--hotink:#111;--codebg:light-dark(#f5f5f3,#222220);--alert:light-dark(#c2410c,#fb8c4a);--mark:light-dark(#fff6a8,#4a4410)}
+ --plane3:light-dark(#f6f6f4,#2c2c2a);--line:light-dark(#3a3a37,#bdbdb6);--hot:#ffe600;--hotink:#111;--codebg:light-dark(#f5f5f3,#222220);--alert:light-dark(#c2410c,#fb8c4a);--mark:light-dark(#fff6a8,#4a4410)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 html,body{height:100%}
@@ -31,15 +32,27 @@ header h1{font-size:19px;line-height:1.2;margin:0;font-weight:600;flex:1 1 260px
 .tabs button{border:0;background:none;padding:8px 14px;min-height:40px}
 .tabs button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
 #chap{max-width:min(100%,320px);min-height:40px;padding:6px 10px;border:1px solid var(--plane2);border-radius:10px;background:var(--bg)}
-main{display:grid;grid-template-columns:minmax(0,1.45fr) minmax(0,1fr);min-height:0}
-.left{display:grid;grid-template-rows:1fr auto;min-height:0;border-right:1px solid var(--plane2)}
-.board{position:relative;min-height:0}
+main{display:grid;grid-template-columns:minmax(0,1.75fr) minmax(0,1fr);min-height:0}
+.left{display:grid;grid-template-rows:auto minmax(0,1fr) auto auto;min-height:0;border-right:1px solid var(--plane2);position:relative}
+.crumb{grid-row:1}.board{grid-row:2;position:relative;min-height:0}.now{grid-row:3}.key{grid-row:4}
 .board svg{position:absolute;inset:0;width:100%;height:100%}
 .board.tall{overflow-y:auto}
 .board.tall svg{position:static;display:block;height:auto}
-.legend{display:flex;flex-wrap:wrap;gap:4px 18px;padding:8px max(2vw,12px) 10px;font-size:13px;color:var(--mute);border-top:1px solid var(--plane)}
-.legend b{color:var(--ink);font-weight:600}
-.legend span{display:inline-flex;align-items:center;gap:6px}
+.crumb{display:flex;flex-wrap:wrap;gap:4px 8px;align-items:center;padding:10px max(2vw,12px) 0;font-size:13px;color:var(--mute)}
+.crumb[hidden]{display:none}
+.crumb button{border:0;background:none;padding:4px 0;min-height:32px;text-decoration:underline;color:var(--ink)}
+.crumb b{color:var(--ink);font-weight:600}
+.now{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;padding:9px max(2vw,12px) 10px;border-top:1px solid var(--plane);font-size:15px;line-height:1.4;min-height:46px}
+.now .nl{font:500 11px "IBM Plex Mono",ui-monospace,monospace;letter-spacing:.06em;text-transform:uppercase;color:var(--mute)}
+#nowt{display:inline-flex;flex-wrap:wrap;align-items:center;gap:6px 8px;flex:1 1 220px}
+#nowt .chip{background:var(--hot);color:var(--hotink);border:1.5px solid var(--hotink);border-radius:7px;padding:1px 8px;font-weight:650}
+#nowt .vb{font-weight:600}
+#nowt .ar{display:inline-flex}
+#keyb{border:0;background:none;padding:6px 0;min-height:36px;font-size:13px;text-decoration:underline;color:var(--ink);margin-left:auto}
+.key{position:absolute;left:max(2vw,12px);right:max(2vw,12px);bottom:56px;z-index:5;display:flex;flex-wrap:wrap;gap:6px 18px;padding:12px 14px;font-size:13px;color:var(--mute);background:var(--bg);border:1px solid var(--plane2);border-radius:10px;box-shadow:0 6px 24px rgba(0,0,0,.12)}
+.key[hidden]{display:none}
+.key b{color:var(--ink);font-weight:600}
+.key span{display:inline-flex;align-items:center;gap:6px}
 .right{display:grid;grid-template-rows:auto 1fr;min-height:0;overflow:auto}
 .words{padding:22px clamp(16px,2.4vw,32px) 14px}
 .where{font-size:13px;color:var(--mute);margin:0 0 8px}
@@ -69,15 +82,24 @@ main{display:grid;grid-template-columns:minmax(0,1.45fr) minmax(0,1fr);min-heigh
 .bar{flex:1;height:4px;background:var(--plane);border-radius:2px;overflow:hidden}
 .bar i{display:block;height:100%;background:var(--ink)}
 /* diagram */
-.g-group rect{fill:var(--plane);stroke:none}
-.g-group text{fill:var(--mute);font-size:12.5px;font-weight:600}
+.g-group rect{fill:var(--plane);stroke:var(--plane2);stroke-width:1}
+.g-group.d2 rect{fill:var(--plane3)}
+.g-group.d3 rect{fill:var(--node)}
+.g-group .gl{fill:var(--ink);font:500 11.5px "IBM Plex Mono",ui-monospace,monospace;letter-spacing:.06em}
+.g-group .gs{fill:var(--mute);font:400 12px "Hanken Grotesk",system-ui,sans-serif;letter-spacing:0}
 .node rect{fill:var(--node);stroke:var(--ink);stroke-width:1.5}
 .node.nk-external rect{stroke-dasharray:5 4}
 .node.nk-person rect{rx:22}
 .node .t{fill:var(--ink);font-size:15px;font-weight:600}
 .node .s{fill:var(--mute);font-size:12.5px}
+.node .f{fill:var(--ink);font-size:11.5px;opacity:.85}
+.node .fp{fill:var(--mute);font:400 11.5px "IBM Plex Mono",ui-monospace,monospace}
+.node .chip{fill:var(--plane);stroke:none}
+.node.hot .f,.node.hot .fp{fill:var(--hotink)}
+.node.hot .chip{fill:rgba(0,0,0,.08)}
 .node.hot rect{fill:var(--hot);stroke:var(--hotink);stroke-width:2.5}
 .node.hot .t,.node.hot .s{fill:var(--hotink)}
+.g-group.hot rect{fill:var(--mark);stroke:var(--hotink);stroke-width:2}
 .edge path{fill:none;stroke:var(--line);stroke-width:1.8}
 .edge .head{fill:var(--line);stroke:var(--line);stroke-width:1.8;stroke-linejoin:round}
 .edge.k-hands .head,.edge.k-reads .head{fill:none}
@@ -136,7 +158,8 @@ main{display:grid;grid-template-columns:minmax(0,1.45fr) minmax(0,1fr);min-heigh
  header h1{font-size:16px;flex-basis:100%}
  #chap{flex:1;max-width:none;min-height:40px}
  .tabs button{padding:6px 10px}
- .legend{font-size:12.5px;gap:2px 12px;padding:6px 12px 8px}
+ .now{font-size:14px;padding:8px 12px}
+ .key{bottom:auto;top:8px}
  .words{padding:16px 16px 12px}
 }
 @media (prefers-reduced-motion:reduce){.node,.edge,.g-group{transition:none}}
@@ -155,8 +178,10 @@ main{display:grid;grid-template-columns:minmax(0,1.45fr) minmax(0,1fr);min-heigh
  </header>
  <main id="main">
   <section class="left">
+   <div class="crumb" id="crumb" hidden></div>
    <div class="board" id="board" role="img"></div>
-   <div class="legend" id="legend"></div>
+   <div class="now" id="now"><span class="nl">Now</span><span id="nowt"></span><button id="keyb" aria-expanded="false" aria-controls="key">Key to the arrows</button></div>
+   <div class="key" id="key" hidden></div>
   </section>
   <section class="right" id="right">
    <div class="words" id="words">
@@ -173,7 +198,6 @@ main{display:grid;grid-template-columns:minmax(0,1.45fr) minmax(0,1fr);min-heigh
 <div id="cover" hidden></div>
 <audio id="au" preload="metadata"></audio>
 <script id="data" type="application/json">__DATA__</script>
-<script src="elk.js"></script>
 <script>
 {
 const D = JSON.parse(document.getElementById('data').textContent);
@@ -197,129 +221,100 @@ D.chapters.forEach((c, ci) => {
     steps.push(Object.assign({}, s, {ci, si, vis: usesShow ? new Set(shown) : null}));
   });
 });
+// What earlier steps of the same chapter put in focus stays undimmed: the trail.
+steps.forEach((s, i) => {
+  const t = new Set();
+  for (let j = i - 1; j >= 0 && steps[j].ci === s.ci; j--) { (steps[j].focus || []).forEach(x => t.add(x)); if (steps[j].move) t.add(steps[j].move.edge); }
+  s.trail = t;
+});
 const edgeIndex = {};
 for (const [did, g] of Object.entries(D.diagrams)) for (const e of g.edges) edgeIndex[did + ':' + e.id] = e;
 
-// ---- text measuring and ELK layout, one per diagram and direction
+// ---- drawing, from the layouts build.py computed (wide for a laptop, narrow for a phone)
 const cv = document.createElement('canvas').getContext('2d');
 const FONT = '"Hanken Grotesk", system-ui, sans-serif';
 const tw = (t, px, w) => { cv.font = `${w || 400} ${px}px ${FONT}`; return cv.measureText(t).width; };
-function wrap(t, px, max) {
-  const out = []; let cur = '';
-  for (const w of String(t).split(/\s+/)) {
-    const next = cur ? cur + ' ' + w : w;
-    if (tw(next, px) > max && cur) { out.push(cur); cur = w; } else cur = next;
-  }
-  if (cur) out.push(cur);
-  return out;
-}
-const elk = new ELK();
-const layouts = {};
-function graphFor(did, dir) {
-  const g = D.diagrams[did];
-  const box = n => {
-    const sub = n.sub ? wrap(n.sub, 12.5, 190) : [];
-    const w = Math.max(tw(n.label, 15, 600), ...sub.map(l => tw(l, 12.5)), 70) + 28;
-    return {id: n.id, width: Math.ceil(w), height: 30 + 4 + sub.length * 16 + 12, _sub: sub};
-  };
-  const nodes = {}; g.nodes.forEach(n => nodes[n.id] = box(n));
-  const groups = {}; (g.groups || []).forEach(gr => groups[gr.id] = {
-    id: gr.id, children: [], layoutOptions: {'elk.padding': '[top=34,left=14,bottom=14,right=14]'}});
-  const root = [];
-  g.nodes.forEach(n => (n.group ? groups[n.group].children : root).push(nodes[n.id]));
-  Object.values(groups).forEach(gr => root.push(gr));
-  return {
-    id: 'root',
-    layoutOptions: {
-      'elk.algorithm': 'layered', 'elk.direction': dir, 'elk.hierarchyHandling': 'INCLUDE_CHILDREN',
-      'elk.edgeRouting': 'ORTHOGONAL', 'elk.spacing.nodeNode': '30',
-      'elk.layered.spacing.nodeNodeBetweenLayers': '54', 'elk.layered.spacing.edgeNodeBetweenLayers': '22',
-      'elk.spacing.edgeLabel': '6', 'elk.spacing.edgeEdge': '14',
-      'elk.layered.considerModelOrder.strategy': 'NODES_AND_EDGES', 'elk.padding': '[top=16,left=16,bottom=16,right=16]'
-    },
-    children: root,
-    edges: g.edges.map(e => ({id: e.id, sources: [e.from], targets: [e.to],
-      labels: e.label ? [{text: e.label, width: Math.ceil(tw(e.label, 12) + 10), height: 18}] : []}))
-  };
-}
-async function layout(did, dir) {
-  const key = did + ':' + dir;
-  if (!layouts[key]) layouts[key] = elk.layout(graphFor(did, dir)).then(r => {
-    const pos = {}, subs = {};
-    const walk = (n, ox, oy) => (n.children || []).forEach(c => {
-      pos[c.id] = {x: ox + c.x, y: oy + c.y, w: c.width, h: c.height, group: !!c.children};
-      walk(c, ox + c.x, oy + c.y);
-    });
-    walk(r, 0, 0);
-    const g = graphFor(did, dir); // recover wrapped sub lines
-    const collect = n => (n.children || []).forEach(c => { if (c._sub) subs[c.id] = c._sub; collect(c); });
-    collect(g);
-    const edges = {};
-    for (const e of r.edges) {
-      const o = e.container && e.container !== 'root' ? pos[e.container] : {x: 0, y: 0};
-      const pts = [];
-      for (const s of e.sections || []) {
-        pts.push(s.startPoint, ...(s.bendPoints || []), s.endPoint);
-      }
-      edges[e.id] = {pts: pts.map(p => ({x: p.x + o.x, y: p.y + o.y})),
-        lab: (e.labels || [])[0] ? {x: e.labels[0].x + o.x, y: e.labels[0].y + o.y, w: e.labels[0].width, h: e.labels[0].height} : null};
-    }
-    return {pos, subs, edges, w: r.width, h: r.height};
-  });
-  return layouts[key];
-}
-
-// ---- drawing
-let cur = {did: null, dir: null, svg: null, L: null, scale: 1};
+const LH = {label: 19, sub: 16, fact: 15, file: 17};
+const CLS = {label: 't', sub: 's', fact: 'f', file: 'fp'};
+let cur = {did: null, size: null, svg: null, scale: 1};
 // On a narrow screen the drawing may be taller than its box and scroll, so it can stay readable.
 const narrow = () => $('board').clientWidth < 600;
-function bestDir(did) {
-  const b = $('board'), bw = b.clientWidth, bh = b.clientHeight;
-  return Promise.all([layout(did, 'RIGHT'), layout(did, 'DOWN')]).then(([r, d]) => {
-    const s = L => Math.min(bw / L.w, (narrow() ? 1.6 : 1) * bh / L.h);
-    return s(r) >= s(d) * 0.92 ? 'RIGHT' : 'DOWN';
-  });
+function cardText(n, r, lines) {
+  let total = 0, prev = null;
+  for (const l of lines) { if (l.kind === 'fact' && prev !== 'fact') total += 6; if (l.kind === 'file') total += 6; total += LH[l.kind]; prev = l.kind; }
+  let y = r[1] + (r[3] - total) / 2, h = ''; prev = null;
+  for (const l of lines) {
+    if (l.kind === 'fact' && prev !== 'fact') y += 6;
+    if (l.kind === 'file') y += 6;
+    const base = y + LH[l.kind] * 0.76;
+    if (l.kind === 'file') {
+      h += `<rect class="chip" x="${r[0] + 10}" y="${y + 1}" width="${Math.min(r[2] - 20, l.text.length * 6.9 + 10)}" height="${LH.file - 1}" rx="4"/>`;
+      h += `<text class="fp" x="${r[0] + 15}" y="${base}">${esc(l.text)}</text>`;
+    } else h += `<text class="${CLS[l.kind]}" x="${r[0] + 12}" y="${base}" xml:space="preserve">${esc(l.text)}</text>`;
+    y += LH[l.kind]; prev = l.kind;
+  }
+  return h;
 }
 async function draw(did, isMap) {
-  const dir = await bestDir(did);
-  if (cur.did === did && cur.dir === dir && cur.svg && cur.isMap === !!isMap) return;
-  const L = await layout(did, dir), g = D.diagrams[did];
+  const size = narrow() ? 'narrow' : 'wide';
+  if (cur.did === did && cur.size === size && cur.svg && cur.isMap === !!isMap) return;
+  const g = D.diagrams[did], L = g.layout[size];
   let h = '';
-  for (const gr of g.groups || []) {
-    const p = L.pos[gr.id];
-    h += `<g class="g-group" data-id="${esc(gr.id)}"><rect x="${p.x}" y="${p.y}" width="${p.w}" height="${p.h}" rx="12"/>` +
-      `<text x="${p.x + 14}" y="${p.y + 22}">${esc(gr.label)}</text></g>`;
+  for (const gr of [...(g.groups || [])].sort((a, b) => L.groups[a.id].depth - L.groups[b.id].depth)) {
+    const G = L.groups[gr.id], r = G.r;
+    h += `<g class="g-group d${Math.min(G.depth, 3)}" data-id="${esc(gr.id)}"><rect x="${r[0]}" y="${r[1]}" width="${r[2]}" height="${r[3]}" rx="12"/>` +
+      `<text class="gl" x="${r[0] + 14}" y="${r[1] + 23}">${esc(gr.label.toUpperCase())}` +
+      (gr.sub && size === 'wide' ? `<tspan class="gs"> — ${esc(gr.sub)}</tspan>` : '') + `</text></g>`;
   }
   for (const e of g.edges) {
     const E = L.edges[e.id]; if (!E || E.pts.length < 2) continue;
-    const d = 'M' + E.pts.map(p => `${p.x} ${p.y}`).join(' L');
-    const a = E.pts[E.pts.length - 2], b = E.pts[E.pts.length - 1];
+    const P = E.pts.map(p => ({x: p[0], y: p[1]}));
+    const d = 'M' + P.map(p => `${p.x} ${p.y}`).join(' L');
+    const a = P[P.length - 2], b = P[P.length - 1];
     const ang = Math.atan2(b.y - a.y, b.x - a.x), sz = 9;
     const hp = [[b.x, b.y], [b.x - sz * Math.cos(ang - .45), b.y - sz * Math.sin(ang - .45)], [b.x - sz * Math.cos(ang + .45), b.y - sz * Math.sin(ang + .45)]];
     const head = `M${hp[1][0]} ${hp[1][1]} L${hp[0][0]} ${hp[0][1]} L${hp[2][0]} ${hp[2][1]}` + (/(hands|reads)/.test(e.kind) ? '' : 'Z');
     h += `<g class="edge k-${e.kind}" data-id="${esc(e.id)}"><path class="l" d="${d}"/><path class="head" d="${head}"/>`;
-    if (E.lab) h += `<g class="lb"><rect x="${E.lab.x}" y="${E.lab.y}" width="${E.lab.w}" height="${E.lab.h}" rx="4"/>` +
-      `<text x="${E.lab.x + E.lab.w / 2}" y="${E.lab.y + 13}" text-anchor="middle">${esc(e.label)}</text></g>`;
+    if (E.lab) {
+      const r = E.lab.r;
+      h += `<g class="lb"><rect x="${r[0]}" y="${r[1]}" width="${r[2]}" height="${r[3]}" rx="4"/>` +
+        E.lab.lines.map((t, i) => `<text x="${r[0] + r[2] / 2}" y="${r[1] + 13 + i * 16}" text-anchor="middle">${esc(t)}</text>`).join('') + `</g>`;
+    }
     h += '</g>';
   }
   for (const n of g.nodes) {
-    const p = L.pos[n.id], sub = L.subs[n.id] || [];
-    h += `<g class="node nk-${esc(n.kind || 'code')}" data-id="${esc(n.id)}" ${isMap ? 'tabindex="0" role="button"' : ''}><rect x="${p.x}" y="${p.y}" width="${p.w}" height="${p.h}" rx="9"/>` +
-      `<text class="t" x="${p.x + 14}" y="${p.y + 24}">${esc(n.label)}</text>` +
-      sub.map((l, i) => `<text class="s" x="${p.x + 14}" y="${p.y + 42 + i * 16}">${esc(l)}</text>`).join('') + '</g>';
+    const N = L.nodes[n.id], r = N.r;
+    h += `<g class="node nk-${esc(n.kind || 'code')}" data-id="${esc(n.id)}" ${isMap ? 'tabindex="0" role="button"' : ''}>` +
+      `<rect x="${r[0]}" y="${r[1]}" width="${r[2]}" height="${r[3]}" rx="9"/>${cardText(n, r, N.lines)}</g>`;
   }
   const pad = 6, b = $('board'), W = L.w + 2 * pad, H = L.h + 2 * pad;
   const fitW = Math.min(b.clientWidth / W, 1.15);
-  const tall = narrow() && H * fitW > b.clientHeight + 1;
+  const tall = size === 'narrow' && H * fitW > b.clientHeight + 1;
   b.classList.toggle('tall', tall);
   b.innerHTML = `<svg xmlns="${NS}" viewBox="${-pad} ${-pad} ${W} ${H}" preserveAspectRatio="xMidYMid meet" class="${isMap ? 'map' : ''}"` +
     (tall ? ` style="height:${Math.round(H * fitW)}px"` : '') + ` aria-label="${esc(g.title || did)}">${h}</svg>`;
-  cur = {did, dir, svg: b.firstChild, L, isMap: !!isMap, scale: tall ? fitW : Math.min(b.clientWidth / W, b.clientHeight / H)};
+  cur = {did, size, svg: b.firstChild, L, isMap: !!isMap, scale: tall ? fitW : Math.min(b.clientWidth / W, b.clientHeight / H)};
+  fitText();
   legend(g);
+  crumb(isMap ? null : g);
   if (isMap) cur.svg.querySelectorAll('.node').forEach(el => {
     const pick = () => mapPick(el.dataset.id);
     el.addEventListener('click', pick);
     el.addEventListener('keydown', ev => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); pick(); } });
+  });
+}
+// If the page font has not loaded, the fallback can run wider than the box: squeeze such lines to fit.
+function fitText() {
+  cur.svg.querySelectorAll('.node').forEach(el => {
+    const w = +el.querySelector('rect').getAttribute('width');
+    el.querySelectorAll('text').forEach(t => {
+      const room = w - (t.classList.contains('fp') ? 30 : 24);
+      if (t.getComputedTextLength() > room) { t.setAttribute('textLength', room); t.setAttribute('lengthAdjust', 'spacingAndGlyphs'); }
+    });
+  });
+  cur.svg.querySelectorAll('.g-group').forEach(el => {
+    const t = el.querySelector('text'), room = +el.querySelector('rect').getAttribute('width') - 28;
+    if (t.getComputedTextLength() > room) { t.setAttribute('textLength', room); t.setAttribute('lengthAdjust', 'spacingAndGlyphs'); }
   });
 }
 function legend(g) {
@@ -328,30 +323,67 @@ function legend(g) {
   let h = `<span><b>Read each arrow as a sentence:</b> box → label → box.</span>`;
   h += used.map(k => `<span>${sample(k)} ${esc(KINDS[k])}</span>`).join('');
   if (g.nodes.some(n => n.kind === 'external')) h += `<span><svg width="26" height="16" aria-hidden="true"><rect x="2" y="2" width="22" height="12" rx="3" fill="none" stroke="currentColor" stroke-dasharray="4 3"/></svg> outside this codebase</span>`;
-  $('legend').innerHTML = h;
+  if ((g.groups || []).length) h += `<span><svg width="26" height="16" aria-hidden="true"><rect x="1" y="1" width="24" height="14" rx="4" fill="var(--plane)" stroke="var(--plane2)"/></svg> a box inside a box is part of it</span>`;
+  $('key').innerHTML = h;
 }
-function paint(vis, focus) {
+$('keyb').onclick = () => { const k = $('key'); k.hidden = !k.hidden; $('keyb').setAttribute('aria-expanded', String(!k.hidden)); };
+// A close-up says where it sits on the map, and the way back.
+function crumb(g) {
+  const c = $('crumb');
+  if (!g || !g.detail_of) { c.hidden = true; c.innerHTML = ''; return; }
+  const M = D.diagrams[D.map], n = M.nodes.find(x => x.id === g.detail_of), chain = [];
+  let gid = n && n.group;
+  while (gid) { const gr = M.groups.find(x => x.id === gid); if (!gr) break; chain.unshift(gr.label); gid = gr.parent; }
+  c.innerHTML = `<button id="crumbmap">Overview</button>` + chain.map(l => `<span aria-hidden="true">›</span><span>${esc(l)}</span>`).join('') +
+    `<span aria-hidden="true">›</span><b>${esc(n ? n.label : g.detail_of)}, close up</b>`;
+  c.hidden = false;
+  $('crumbmap').onclick = async () => { await setMode('map'); mapPick(g.detail_of); };
+}
+// The step's subject as one line under the drawing: an arrow as a sentence, or a box and what it does.
+function nowLine(s) {
+  if (!s) { $('nowt').innerHTML = ''; return; }
+  nowFor(D.diagrams[D.chapters[s.ci].diagram], [...(s.move ? [s.move.edge] : []), ...(s.focus || [])]);
+}
+// The line under the drawing: the arrow in focus said in full, or the box in focus and what it produces.
+function nowFor(g, focus) {
+  const el = $('nowt');
+  const lab = id => (g.nodes.find(n => n.id === id) || {}).label || id;
+  const e = focus.map(id => g.edges.find(x => x.id === id)).find(Boolean);
+  const arrow = `<svg class="ar" width="26" height="10" aria-hidden="true"><path d="M1 5 L20 5" stroke="currentColor" stroke-width="2"/><path d="M19 1 L25 5 L19 9Z" fill="currentColor"/></svg>`;
+  if (e) { el.innerHTML = `<span class="chip">${esc(lab(e.from))}</span>${arrow}<span class="vb">${esc(e.label)}</span>${arrow}<span class="chip">${esc(lab(e.to))}</span>`; return; }
+  const n = focus.map(id => g.nodes.find(x => x.id === id)).find(Boolean);
+  if (n) { el.innerHTML = `<span class="chip">${esc(n.label)}</span>${n.sub ? `<span>${esc(n.sub)}</span>` : ''}`; return; }
+  const gr = focus.map(id => (g.groups || []).find(x => x.id === id)).find(Boolean);
+  el.innerHTML = gr ? `<span class="chip">${esc(gr.label)}</span>` : '';
+}
+function paint(vis, focus, trail) {
   if (!cur.svg) return;
   const g = D.diagrams[cur.did];
   const shown = id => !vis || vis.has(id);
   const endsShown = e => shown(e.from) && shown(e.to);
-  const hot = new Set(focus || []);
+  const hot = new Set(focus || []), lit = new Set(trail || []);
+  const dimmed = id => hot.size > 0 && !hot.has(id) && !lit.has(id);
   cur.svg.querySelectorAll('.node').forEach(el => {
     const id = el.dataset.id;
     el.classList.toggle('hid', !shown(id));
     el.classList.toggle('hot', hot.has(id));
-    el.classList.toggle('dim', hot.size > 0 && !hot.has(id) && shown(id));
+    el.classList.toggle('trail', lit.has(id) && !hot.has(id));
+    el.classList.toggle('dim', dimmed(id) && shown(id));
   });
   cur.svg.querySelectorAll('.edge').forEach(el => {
     const e = g.edges.find(x => x.id === el.dataset.id);
     const vs = vis ? (vis.has(e.id) || false) && endsShown(e) : true;
     el.classList.toggle('hid', !vs);
     el.classList.toggle('hot', hot.has(e.id));
-    el.classList.toggle('dim', hot.size > 0 && !hot.has(e.id) && vs);
+    el.classList.toggle('dim', dimmed(e.id) && vs);
   });
+  // A group shows while any box inside it, at any depth, shows.
+  const parentOf = {}; (g.groups || []).forEach(x => { if (x.parent) parentOf[x.id] = x.parent; });
+  const within = (nodeGroup, gid) => { for (let x = nodeGroup; x; x = parentOf[x]) if (x === gid) return true; return false; };
   cur.svg.querySelectorAll('.g-group').forEach(el => {
-    const kids = g.nodes.filter(n => n.group === el.dataset.id);
-    el.classList.toggle('hid', !kids.some(n => shown(n.id)));
+    const gid = el.dataset.id;
+    el.classList.toggle('hid', !g.nodes.some(n => within(n.group, gid) && shown(n.id)));
+    el.classList.toggle('hot', hot.has(gid));
   });
   // Scroll to the step's main subject: the first id in its focus list.
   cur.focus = [...hot];
@@ -373,7 +405,9 @@ function moveToken(m) {
   const w = tw(m.token, 12.5, 600) + 16;
   g.innerHTML = `<rect x="${-w / 2}" y="-11" width="${w}" height="22" rx="11"/><text y="4.5" text-anchor="middle">${esc(m.token)}</text>`;
   cur.svg.appendChild(g);
-  const len = path.getTotalLength(), place = f => { const p = path.getPointAtLength(len * f); g.setAttribute('transform', `translate(${p.x} ${p.y})`); };
+  // kept inside the drawing: on a phone an arrow may run down the lane at its very edge
+  const vb = cur.svg.viewBox.baseVal, lo = vb.x + w / 2 + 2, hi = vb.x + vb.width - w / 2 - 2;
+  const len = path.getTotalLength(), place = f => { const p = path.getPointAtLength(len * f); g.setAttribute('transform', `translate(${Math.min(hi, Math.max(lo, p.x))} ${p.y})`); };
   if (reduced) {
     // Rest where the token covers no arrow label.
     const labels = [...cur.svg.querySelectorAll('.edge:not(.hid) .lb rect, .node:not(.hid) rect, .g-group:not(.hid) text')].map(r => r.getBoundingClientRect());
@@ -442,7 +476,8 @@ async function render(i, force, redraw) {
   const s = steps[i], c = D.chapters[s.ci];
   await draw(c.diagram, false);
   const focus = [...(s.focus || [])]; if (s.move) focus.push(s.move.edge);
-  paint(s.vis, focus);
+  paint(s.vis, focus, s.trail);
+  nowLine(s);
   $('where').textContent = `Chapter ${s.ci + 1} of ${D.chapters.length} · ${c.title}`;
   $('cap').innerHTML = caption(s.text);
   $('def').hidden = true;
@@ -531,25 +566,30 @@ async function showMap() {
   let mp = $('right').querySelector('.mp');
   if (!mp) { mp = document.createElement('div'); mp.className = 'mp'; $('right').prepend(mp); }
   mp.innerHTML = `<h2>${esc(D.diagrams[D.map].title || 'Map')}</h2><p class="where">Tap any box to see what it does and where the walkthrough covers it.</p>`;
-  cur.svg = null; await draw(D.map, true); paint(null, []);
+  cur.svg = null; await draw(D.map, true); paint(null, []); nowLine(null);
 }
 function mapPick(id) {
   const n = D.diagrams[D.map].nodes.find(x => x.id === id);
   paint(null, [id]);
-  // Steps that talk about this box: in a chapter drawn with the map's diagram, or with another
-  // diagram that has a box of the same id and label; focusing the box or an arrow touching it.
-  const hits = steps.map((s, i) => [s, i]).filter(([s]) => {
+  nowFor(D.diagrams[D.map], [id]);
+  // For each chapter, the first step about this box: on the map's diagram, or a close-up that reuses the
+  // box from the map, a step that lights up the box or an arrow into or out of it; a close-up of this
+  // box counts from its first step that lights up anything.
+  const hits = [], seenCh = new Set();
+  steps.forEach((s, i) => {
+    if (seenCh.has(s.ci)) return;
     const did = D.chapters[s.ci].diagram, g = D.diagrams[did];
-    if (did !== D.map && !g.nodes.some(x => x.id === id && x.label === n.label)) return false;
-    const touching = new Set(g.edges.filter(e => e.from === id || e.to === id).map(e => e.id));
     const f = [...(s.focus || []), ...(s.move ? [s.move.edge] : [])];
-    return f.includes(id) || f.some(x => touching.has(x));
+    // the same box: on the map, reused from it with use, or a box with the map box's id and label
+    const same = did === D.map || g.nodes.some(x => x.id === id && (x.fromMap || x.label === n.label));
+    const about = f.some(x => x === id || g.edges.some(e => e.id === x && (e.from === id || e.to === id)));
+    if ((same && about) || (g.detail_of === id && f.length)) { seenCh.add(s.ci); hits.push([s, i]); }
   });
   const mp = $('right').querySelector('.mp');
   const sn = n.at;
   mp.innerHTML = `<h2>${esc(n.label)}</h2>${n.sub ? `<p class="where">${esc(n.sub)}</p>` : ''}<p>${caption(n.about || '')}</p>` +
     (sn ? `<p class="opt">${sn.url ? `<a href="${esc(sn.url)}" target="_blank" rel="noopener">${esc(sn.file)}:${sn.line}</a>` : esc(sn.file + ':' + sn.line)}</p>` : '') +
-    (hits.length ? `<p class="where">Covered in the walkthrough:</p><ul>${hits.map(([s, i]) =>
+    (hits.length ? `<p class="where">In the walkthrough:</p><ul>${hits.map(([s, i]) =>
       `<li><button data-i="${i}"><small>Chapter ${s.ci + 1} · ${esc(D.chapters[s.ci].title)}</small>${esc(s.text.length > 110 ? s.text.slice(0, 108) + '…' : s.text)}</button></li>`).join('')}</ul>` : '');
   mp.querySelectorAll('li button').forEach(b => b.onclick = () => setMode('read', +b.dataset.i));
   mp.querySelector('p:not(.where)')?.addEventListener('click', ev => {
@@ -606,7 +646,24 @@ window.__explainer = {
   duration: D.duration || null,
   mode: (m, at) => setMode(m, at),
   go: i => render(i, true),
-  state: () => ({mode, idx, dir: cur.dir, scale: cur.scale}),
+  state: () => ({mode, idx, size: cur.size, scale: cur.scale}),
+  focused: i => !!((steps[i].focus || []).length || steps[i].move),
+  nowText: () => $('nowt').textContent.trim(),
+  trailIds: () => [...cur.svg.querySelectorAll('.trail')].map(e => e.dataset.id),
+  crumbText: () => $('crumb').hidden ? '' : $('crumb').textContent,
+  textOverflow: () => {
+    if (!cur.svg) return [];
+    const out = [];
+    cur.svg.querySelectorAll('.node:not(.hid)').forEach(el => {
+      const r = el.querySelector('rect:not(.chip)').getBoundingClientRect();
+      el.querySelectorAll('text').forEach(t => { const b = t.getBoundingClientRect(); if (b.right > r.right + 1 || b.left < r.left - 1 || b.bottom > r.bottom + 1) out.push(el.dataset.id + ': ' + t.textContent.trim()); });
+    });
+    cur.svg.querySelectorAll('.g-group:not(.hid)').forEach(el => {
+      const r = el.querySelector('rect').getBoundingClientRect(), b = el.querySelector('text').getBoundingClientRect();
+      if (b.right > r.right + 1) out.push('group ' + el.dataset.id + ': ' + el.querySelector('text').textContent.trim());
+    });
+    return out;
+  },
   hasCode: i => !!steps[i].code,
   openCode: () => { $('codebtn').click(); },
   closeCode: () => $('code').classList.remove('open'),
@@ -620,18 +677,21 @@ window.__explainer = {
   },
   minFont: () => {
     if (!cur.svg) return null;
+    // the font size as drawn: its CSS size times the drawing's scale (glyph boxes overstate it)
     let min = Infinity;
-    cur.svg.querySelectorAll('text').forEach(t => { if (!t.closest('.hid')) min = Math.min(min, t.getBoundingClientRect().height); });
+    const k = cur.svg.getScreenCTM().a;
+    cur.svg.querySelectorAll('text').forEach(t => { if (!t.closest('.hid')) min = Math.min(min, parseFloat(getComputedStyle(t).fontSize) * k); });
     return min === Infinity ? null : min;
   },
   overlaps: () => {
     if (!cur.svg) return [];
     const items = [];
-    cur.svg.querySelectorAll('.node:not(.hid) rect').forEach(r => items.push(['node ' + r.parentNode.dataset.id, r.getBoundingClientRect()]));
+    cur.svg.querySelectorAll('.node:not(.hid) > rect:not(.chip)').forEach(r => items.push(['node ' + r.parentNode.dataset.id, r.getBoundingClientRect()]));
     cur.svg.querySelectorAll('.edge:not(.hid) .lb rect').forEach(r => items.push(['label of edge ' + r.closest('.edge').dataset.id, r.getBoundingClientRect()]));
     cur.svg.querySelectorAll('.g-group:not(.hid) text').forEach(t => items.push(['title of group ' + t.parentNode.dataset.id, t.getBoundingClientRect()]));
     cur.svg.querySelectorAll('.tok').forEach(t => items.push(['moving token', t.getBoundingClientRect()]));
-    const out = [];
+    const out = [], box = cur.svg.getBoundingClientRect();
+    cur.svg.querySelectorAll('.tok').forEach(t => { const r = t.getBoundingClientRect(); if (r.left < box.left - 1 || r.right > box.right + 1) out.push('moving token / edge of the drawing'); });
     for (let i = 0; i < items.length; i++) for (let j = i + 1; j < items.length; j++) {
       if (items[i][0].startsWith('node') && items[j][0].startsWith('node')) { if (rectsOverlap(items[i][1], items[j][1])) out.push(items[i][0] + ' / ' + items[j][0]); continue; }
       if (rectsOverlap(items[i][1], items[j][1])) out.push(items[i][0] + ' / ' + items[j][0]);
