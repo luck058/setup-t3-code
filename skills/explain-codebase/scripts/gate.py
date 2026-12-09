@@ -8,12 +8,11 @@
         Refuses a third round, and says so when nothing changed. --redo rewrites
         the open round from the current claims, while it has no reply yet. Each
         payload names a request id, and the auditor's reply must repeat it.
-    python gate.py result FOLDER REPLY [--replace]
+    python gate.py result FOLDER REPLY
         Attach the auditor's reply (a file holding it, word for word) to the
         open round. Refuses a reply that does not name the round's current
-        request id, and a second reply unless --replace (to correct a reply
-        file that could not be read). Prints the rows it read:
-        ID | wrong/unclear | evidence | wording.
+        request id, a reply with rows it cannot read, and a second reply.
+        Prints the rows it read: ID | wrong/unclear | evidence | wording.
     python gate.py audited FOLDER --by "<auditor model>" [--rebut ID=reason ...]
         Close the audit. Refuses unless every round has a reply; no claim the
         auditor flagged is still on the page unchanged (unless rebutted with
@@ -75,6 +74,15 @@ def rows(reply: str) -> list[tuple[str, str, str, str]]:
     return [r for r in map(row, lines(reply)) if r]
 
 
+def req_id(n: int, claims: str) -> str:
+    """The id of round n's request: it names the claims snapshot, so a reply to another snapshot cannot attach."""
+    return hashlib.sha256(f"{n}\n{claims}".encode()).hexdigest()[:8]
+
+
+def names(reply: str, rid: str) -> bool:
+    return re.search(rf"\brequest\W+{rid}\b", reply, re.I) is not None
+
+
 def norm(t: str) -> str:
     return re.sub(r"\s+", " ", re.sub(r"[`*\"“”‘’']", "", t)).strip().lower()
 
@@ -88,7 +96,6 @@ def main() -> None:
     r = sub.add_parser("result")
     r.add_argument("folder", type=Path)
     r.add_argument("reply", type=Path)
-    r.add_argument("--replace", action="store_true")
     a = sub.add_parser("audited")
     a.add_argument("folder", type=Path)
     a.add_argument("--by", required=True)
@@ -137,7 +144,7 @@ def main() -> None:
         payload = text if n == 1 else (
             f"Round 2. These claims are new or reworded since round 1 (IDs as in the current claims.md, "
             f"commit {build['commit']}):\n\n" + "\n\n".join(delta) + "\n")
-        rid = hashlib.sha256(f"{n}\n{payload}".encode()).hexdigest()[:8]
+        rid = req_id(n, text)
         (adir / f"sent-{n}.md").write_text(text)
         (adir / f"payload-{n}.md").write_text(f"Request {rid}\n\n{payload}")
         print(f"round {n}, request {rid}: send exactly {adir / f'payload-{n}.md'} "
@@ -148,13 +155,13 @@ def main() -> None:
         if not rounds:
             raise SystemExit("no round open: run gate.py sent first")
         n = len(rounds)
-        if n in replies and not args.replace:
-            raise SystemExit(f"round {n} already has a reply. Pass --replace only to correct that same reply; "
+        if n in replies:
+            raise SystemExit(f"round {n} already has a reply; "
                              "a reply to a reconsideration is not attached here (record it with cross-check)")
-        rid = re.match(r"Request (\w+)", (adir / f"payload-{n}.md").read_text())
+        rid = req_id(n, rounds[-1].read_text())
         reply = args.reply.read_text()
-        if rid and not re.search(rf"\brequest\W+{rid.group(1)}\b", reply, re.I):
-            raise SystemExit(f"the reply does not name request {rid.group(1)}, the one in audit/payload-{n}.md. "
+        if not names(reply, rid):
+            raise SystemExit(f"the reply does not name request {rid}, the one in audit/payload-{n}.md. "
                              "It may answer an earlier payload: send the current one")
         found = rows(reply)
         unread = [l for l in lines(reply) if ROWISH.match(l) and not row(l)]
@@ -180,6 +187,8 @@ def main() -> None:
         for i in range(1, len(rounds) + 1):
             if i not in replies:
                 problems.append(f"round {i} has no reply (gate.py result)")
+            elif not names(replies[i].read_text(), req_id(i, rounds[i - 1].read_text())):
+                problems.append(f"round {i}'s reply does not name its request id; it answers other claims")
         rebut = dict(x.split("=", 1) for x in args.rebut if "=" in x)
         flagged = 0
         last_words = []

@@ -236,8 +236,8 @@ ID | wrong / unclear | evidence (file:line) | a corrected wording that is
 true and about as short as the original, in plain spoken English: it is read
 aloud, so no backticks, code syntax, file paths or abbreviations, and no
 internal terms other than the glossary's. It must fit where it is drawn: an
-arrow's label (E) at most 28 characters, a box's subtitle at most 60, a fact
-at most 40. If no wording that short is true, say "cut" instead
+arrow's label (E) at most 28 characters, a box's subtitle (N) at most 60, a
+shaded area's subtitle (R) or a fact at most 40. If no wording that short is true, say "cut" instead
 Then one line: "Checked <how many> claims, request <the id on the payload's
 first line>". Under 600 words.
 ```

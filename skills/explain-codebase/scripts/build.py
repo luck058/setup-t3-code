@@ -674,14 +674,17 @@ def claims_md(spec, diagrams, chapters, glossary, repo) -> str:
         if g.get("detail_of"):
             L += [f"(A close-up of the map's box '{g['detail_of']}'. Boxes marked 'from the map' are checked there.)"]
         glab = {gr["id"]: gr["label"] for gr in g["groups"]}
-        members, order = phone_order(g)   # list boxes in the order a phone stacks them
-        at = {x: i for i, x in enumerate(order)}
+        members, order = phone_order(g)   # boxes and groups in the order a phone stacks them
         label = {x["id"]: x["label"] for x in g["nodes"] + g["groups"]}
-        for gr in sorted(g["groups"], key=lambda x: at.get(x["id"], len(at))):
-            inside = [label[m] for m in members.get(gr["id"], [])]
-            L += [f"- R:{did}.{gr['id']} Box labelled \"{gr['label']}\"" + (f" ({gr['sub']})" if gr.get("sub") else "") +
-                  (f", inside \"{glab[gr['parent']]}\"" if gr.get("parent") else "") + " holding: " + ", ".join(inside)]
-        for n in sorted(g["nodes"], key=lambda x: at.get(x["id"], len(at))):
+        gby, nby = {gr["id"]: gr for gr in g["groups"]}, {n["id"]: n for n in g["nodes"]}
+        for x in order + [i for i in list(gby) + list(nby) if i not in order]:
+            if x in gby:
+                gr = gby[x]
+                inside = [label[m] for m in members.get(x, [])]
+                L += [f"- R:{did}.{x} Box labelled \"{gr['label']}\"" + (f" ({gr['sub']})" if gr.get("sub") else "") +
+                      (f", inside \"{glab[gr['parent']]}\"" if gr.get("parent") else "") + " holding: " + ", ".join(inside)]
+                continue
+            n = nby[x]
             if n.get("_use"):
                 L += [f"- N:{did}.{n['id']} **{n['label']}** (from the map" +
                       (f"; drawn inside \"{glab[n['group']]}\")" if n.get("group") else ")")]
