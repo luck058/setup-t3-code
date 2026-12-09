@@ -6,8 +6,9 @@ The writer places boxes in `rows`: the diagram's own rows hold its top-level
 boxes and groups, and each group's rows hold that group's members. An id
 repeated in adjacent cells spans them, across or down; "." is an empty cell.
 Groups are laid out from the inside out, so each one keeps its own arrangement.
-On a narrow screen every container stacks its members in declaration order
-(phone_order); claims.md lists them the same way.
+On a narrow screen every container stacks its members in declaration order,
+or in grid order when its rows are one row or one column (phone_order);
+claims.md lists them the same way.
 Arrows are routed around boxes on an 8 px grid; their labels go beside them
 where nothing else is.
 """
@@ -124,6 +125,12 @@ class Diagram:
         keyed += [(first.get(g, 10 ** 6), g, self.groups[g].get("parent")) for g in self.groups]
         for _, mid, parent in sorted(keyed, key=lambda k: (k[0], 0 if k[1] in self.groups else 1)):
             self.members[parent].append(mid)
+        # a grid that is one row or one column has only one reading order: use it
+        for cid in self.members:
+            rows = (self.groups[cid].get("rows") if cid else d.get("rows")) or []
+            if len(rows) == 1 or all(len(r) == 1 for r in rows):
+                seen = [m for r in rows for m in r if m not in (".", None)]
+                self.members[cid].sort(key=lambda m: seen.index(m) if m in seen else len(seen))
         self.depth = {}
         for g in self.groups:
             k, p = 1, self.groups[g].get("parent")

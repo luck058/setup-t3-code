@@ -3,11 +3,12 @@
     python gate.py sent FOLDER [--redo]
         Start an audit round. Round 1 sends every claim; round 2 sends only the
         claims that are new or changed (matched by content, so moving steps
-        around is not a change). Writes FOLDER/audit/payload-N.md: send exactly
+        around is not a change). Writes FOLDER/audit/payload-N-ID.md: send exactly
         that file's contents to the auditor (send it again if a call fails).
         Refuses a third round, and says so when nothing changed. --redo rewrites
         the open round from the current claims, while it has no reply yet. Each
-        payload names a request id, and the auditor's reply must repeat it.
+        request has an id, in its file name and on its first line; the
+        auditor's reply must repeat it. A payload file is never rewritten.
     python gate.py result FOLDER REPLY
         Attach the auditor's reply (a file holding it, word for word) to the
         open round. Refuses a reply that does not name the round's current
@@ -111,6 +112,8 @@ def main() -> None:
     adir.mkdir(exist_ok=True)
     rounds = sorted(adir.glob("sent-*.md"), key=lambda p: int(p.stem.split("-")[1]))
     replies = {int(p.stem.split("-")[1]): p for p in adir.glob("result-*.md")}
+    # each request's payload has its own file, so a checker reading one never sees another's claims
+    payload_of = lambda n: adir / f"payload-{n}-{req_id(n, (adir / f'sent-{n}.md').read_text())}.md"
     if getattr(args, "redo", False):
         if not rounds:
             raise SystemExit("no round to redo: run gate.py sent")
@@ -131,14 +134,13 @@ def main() -> None:
     if args.cmd == "sent":
         n = len(rounds) + 1
         if rounds and len(rounds) not in replies:
-            raise SystemExit(f"round {len(rounds)} has no reply yet: resend audit/payload-{len(rounds)}.md, "
+            raise SystemExit(f"round {len(rounds)} has no reply yet: resend {payload_of(len(rounds))}, "
                              "then run gate.py result")
         if n > 2:
             raise SystemExit("the audit has at most two rounds; use the auditor's wording or cut, then gate.py audited")
         if n == 2 and not delta:
             if args.redo:   # the open round has nothing left to send: withdraw it
-                for f in ("sent-2.md", "payload-2.md"):
-                    (adir / f).unlink(missing_ok=True)
+                (adir / "sent-2.md").unlink(missing_ok=True)
             raise SystemExit("nothing changed since round 1: no round 2 is needed"
                              + (" (round 2 withdrawn)" if args.redo else "") + "; run gate.py audited")
         payload = text if n == 1 else (
@@ -146,8 +148,8 @@ def main() -> None:
             f"commit {build['commit']}):\n\n" + "\n\n".join(delta) + "\n")
         rid = req_id(n, text)
         (adir / f"sent-{n}.md").write_text(text)
-        (adir / f"payload-{n}.md").write_text(f"Request {rid}\n\n{payload}")
-        print(f"round {n}, request {rid}: send exactly {adir / f'payload-{n}.md'} "
+        (adir / f"payload-{n}-{rid}.md").write_text(f"Request {rid}\n\n{payload}")
+        print(f"round {n}, request {rid}: send exactly {payload_of(n)} "
               f"({'all claims' if n == 1 else f'{len(delta)} claims'}), then gate.py result")
         return
 
@@ -161,7 +163,7 @@ def main() -> None:
         rid = req_id(n, rounds[-1].read_text())
         reply = args.reply.read_text()
         if not names(reply, rid):
-            raise SystemExit(f"the reply does not name request {rid}, the one in audit/payload-{n}.md. "
+            raise SystemExit(f"the reply does not name request {rid}, the one in {payload_of(n)}. "
                              "It may answer an earlier payload: send the current one")
         found = rows(reply)
         unread = [l for l in lines(reply) if ROWISH.match(l) and not row(l)]

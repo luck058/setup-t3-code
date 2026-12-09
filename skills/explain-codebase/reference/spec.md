@@ -90,13 +90,15 @@ The build places every box itself; the page draws what it placed.
 - **A group** is drawn as a shaded box around its members. A box joins one
   with `group`; a group joins another with `parent`. Number stages in their
   labels ("4  Acceptance") when order matters.
-- **On a phone** every container's members are stacked in the order they are
-  declared (a group where its first box is), and `claims.md` lists them in
-  that same order. `rows` does not change it, so a loop drawn in two columns still reads in flow order. Declare
-  boxes in the order a reader should meet them. A box there shows its label
-  and `sub`; `facts` and the file show only on a laptop. An arrow label that does
-  not fit on a phone is left off: the line under the drawing says the arrow in
-  full whenever a step is about it.
+- **On a phone** every container's members are stacked one under another,
+  and `claims.md` lists them in the same order. When the container's `rows`
+  are one row or one column, that is their order. Otherwise it is the order
+  they are declared (a group where its first box is), so a loop drawn in two
+  columns still reads in flow order: declare boxes in the order a reader
+  should meet them. A box there shows its label and `sub`; `facts` and the
+  file show only on a laptop. An arrow label that does not fit on a phone is
+  left off: the line under the drawing says the arrow in full whenever a step
+  is about it.
 - The build fails if a laptop label has no room, or if the drawing is so big
   that its text would show under 9px on a laptop.
 

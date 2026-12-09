@@ -1,7 +1,7 @@
 """Checks for layout.py: python scripts/test_layout.py (exits non-zero on failure)."""
 import sys
 
-from layout import MAX_DEPTH, layout  # noqa: F401
+from layout import MAX_DEPTH, layout, phone_order  # noqa: F401
 
 STAGES = [
     ("planning", "1  Planning", "→ a plan, file by file", ["read-only copy of the code", "answers why it failed before"], "src/wf/modules/planning.py"),
@@ -110,6 +110,11 @@ check("B narrow: within 390px", N["w"] <= 390)
 check("B narrow: one column", len({round(r[0]) for k, r in cn.items() if k in ("planning", "gate", "build")}) == 1)
 check("B narrow: no facts", not any(l["kind"] in ("fact", "file") for v in N["nodes"].values() for l in v["lines"]))
 check("B narrow: declaration order", cn["planning"][1] < cn["gate"][1] < cn["build"][1] < cn["acceptance"][1])
+# a one-column grid sets the phone's order; a two-column grid (a loop) keeps declaration order
+COL = {"rows": [["b"], ["a"]], "nodes": [{"id": "a", "label": "A"}, {"id": "b", "label": "B"}], "edges": []}
+Lc = layout(COL, False)["nodes"]
+check("one column: phone follows rows", Lc["b"]["r"][1] < Lc["a"]["r"][1])
+check("one column: phone_order follows rows", phone_order(COL)[1] == ["b", "a"])
 # three levels deep
 DEEP = {"groups": [{"id": "a", "label": "A"}, {"id": "b", "label": "B", "parent": "a"}, {"id": "c", "label": "C", "parent": "b"}],
         "nodes": [{"id": "x", "label": "Outside"}, {"id": "y", "label": "Deep inside", "sub": "three groups in", "group": "c"},

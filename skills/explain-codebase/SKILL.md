@@ -178,7 +178,7 @@ every flagged claim was dealt with. `gate.py ready` will not pass without it.
    2. Otherwise run `gate.py sent` again. It writes only the new and changed
       claims; `gate.py changed` previews them. If you change more claims
       before the reply comes back, `gate.py sent --redo` rewrites the open
-      round's payload; send that one instead.
+      round in a new payload file; send that one instead.
    3. Send the same brief naming the new payload file, then attach the reply
       with `gate.py result`.
 3. **After round 2,** there is no third round. For each claim still flagged,
@@ -214,7 +214,7 @@ Whether to publish an explanation of this codebase to a newcomer who will
 trust it and cannot check it.
 
 ## Claims
-Read <folder>/audit/payload-<N>.md: it holds the claims to check.
+Read <the payload file gate.py named>: it holds the claims to check.
 
 ## Premises
 Each numbered item (P = page title or summary, G = glossary definition,
