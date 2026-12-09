@@ -91,8 +91,10 @@ The build places every box itself; the page draws what it placed.
   with `group`; a group joins another with `parent`. Number stages in their
   labels ("4  Acceptance") when order matters.
 - **On a phone** every container's members are stacked in the order they are
-  declared, so declare them in reading order. A box there shows its label and
-  `sub`; `facts` and the file show only on a laptop. An arrow label that does
+  declared, and `claims.md` lists them in that order too. `rows` does not
+  change it, so a loop drawn in two columns still reads in flow order. Declare
+  boxes in the order a reader should meet them. A box there shows its label
+  and `sub`; `facts` and the file show only on a laptop. An arrow label that does
   not fit on a phone is left off: the line under the drawing says the arrow in
   full whenever a step is about it.
 - The build fails if a laptop label has no room, or if the drawing is so big
@@ -131,7 +133,8 @@ claims are checked once, on the map.
 - Every `find` text occurs exactly once in its file at the commit. Every
   `code` has at least one `mark`, and each one is on a line shown.
 - Each glossary term appears in the narration (a warning).
-- Warnings, too: a chapter of fewer than 4 steps; three or more steps in a row
+- Warnings, too: a chapter shorter than writing.md's shape (3 steps for the
+  first, 4 for a middle one); three or more steps in a row
   that light up the same single box on the overview (give that box a
   close-up); a code excerpt over 12 lines.
 

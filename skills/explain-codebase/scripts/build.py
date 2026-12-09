@@ -10,7 +10,7 @@ the spec (or into --out):
 
     out/index.html, out/audio.mp3   the page: publish exactly these
     claims.md      every claim the page makes, beside the code it cites: audit this
-    build.json     commit, claims and page hashes, timings and the spoken text
+    build.json     title, commit, claims and page hashes, timings and the spoken text
 
 Code is read with `git show <commit>:<path>`, so excerpts and line numbers match
 the commit the links point to. --working-tree reads files from disk instead
@@ -237,8 +237,10 @@ def check_spec(spec: dict) -> None:
         if not isinstance(ch["steps"], list) or not ch["steps"]:
             bad(f"{cw}.steps: expected at least one step")
             continue
-        if len(ch["steps"]) < 4:
-            warnings.append(f"{cw}: {len(ch['steps'])} steps; a chapter reads best with 4-12 (merge it into a neighbour)")
+        # writing.md's shape: an opening chapter of 3-6 steps, middle ones of 4-12, a closing summary of 1-2
+        least = 1 if ci == len(chapters) - 1 else 3 if ci == 0 else 4
+        if len(ch["steps"]) < least:
+            warnings.append(f"{cw}: {len(ch['steps'])} steps; a chapter here reads best with {least}-12 (merge it into a neighbour)")
         if ch["diagram"] == spec.get("map"):
             run, last = [], None
             for si, s in enumerate(ch["steps"] + [{}]):
@@ -293,7 +295,6 @@ def check_spec(spec: dict) -> None:
                         bad(f"{sw}.move.token: at most 24 characters")
             if s.get("code") is not None:
                 c = s["code"]
-                lit_nl(c, f"{sw}.code")
                 if keys(c, f"{sw}.code", ("file", "find", "mark"), ("lines",)):
                     if not isinstance(c.get("lines", 10), int) or not 1 <= c.get("lines", 10) <= 30:
                         bad(f"{sw}.code.lines: a whole number from 1 to 30")
@@ -313,13 +314,6 @@ def check_spec(spec: dict) -> None:
 
 def check_ref(r, where: str) -> None:
     keys(r, where, ("file", "find"), ("lines",))
-    lit_nl(r, where)
-
-
-def lit_nl(r, where: str) -> None:
-    if isinstance(r, dict) and isinstance(r.get("find"), str) and "\\n" in r["find"]:
-        warnings.append(f"{where}.find: contains a backslash and n, not a line break; "
-                        "write it in double quotes (\"...\\n...\") so YAML turns it into a line break")
 
 
 def check_rows(rows, members: list, where: str) -> None:
@@ -391,7 +385,9 @@ class Repo:
         first = body.find(anchor)
         n = 0 if first < 0 else 1 + (body.find(anchor, first + 1) >= 0)
         if n != 1:
-            bad(f"{where}: anchor {anchor!r} " + (f"is not in {file}" if not n else f"occurs more than once in {file}; make it longer so it is unique"))
+            bad(f"{where}: anchor {anchor!r} " + (f"is not in {file}" if not n else f"occurs more than once in {file}; make it longer so it is unique")
+                + ("; it holds a backslash and n, not a line break: to match across lines, write it in double quotes "
+                   "(\"...\\n...\") so YAML turns \\n into a line break" if not n and "\\n" in anchor else ""))
             return None
         return body[:first].count("\n") + 1
 
@@ -632,7 +628,7 @@ def main() -> None:
     claims_hash = hashlib.sha256(claims.encode()).hexdigest()
 
 
-    info = {"commit": repo.commit, "working_tree": repo.working_tree, "dirty": bool(repo.dirty),
+    info = {"title": spec["title"], "commit": repo.commit, "working_tree": repo.working_tree, "dirty": bool(repo.dirty),
             "format": fmt, "duration": duration, "minutes": round(minutes, 1), "words": words,
             "steps": sum(len(c["steps"]) for c in chapters), "chapters": len(chapters),
             "claims_sha256": claims_hash,

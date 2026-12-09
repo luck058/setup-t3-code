@@ -1,11 +1,12 @@
 """Run the claims audit's bookkeeping, and check a build is ready to publish.
 
-    python gate.py sent FOLDER
+    python gate.py sent FOLDER [--redo]
         Start an audit round. Round 1 sends every claim; round 2 sends only the
         claims that are new or changed (matched by content, so moving steps
         around is not a change). Writes FOLDER/audit/payload-N.md: send exactly
         that file's contents to the auditor (send it again if a call fails).
-        Refuses a third round, and says so when nothing changed.
+        Refuses a third round, and says so when nothing changed. --redo rewrites
+        the open round from the current claims, while it has no reply yet.
     python gate.py result FOLDER REPLY
         Attach the auditor's reply (a file holding it, word for word) to the
         open round. Prints the rows it read: ID | wrong/unclear | evidence | wording.
@@ -79,6 +80,7 @@ def main() -> None:
     sub = ap.add_subparsers(dest="cmd", required=True)
     for name in ("sent", "changed", "ready"):
         sub.add_parser(name).add_argument("folder", type=Path)
+    sub.choices["sent"].add_argument("--redo", action="store_true")
     r = sub.add_parser("result")
     r.add_argument("folder", type=Path)
     r.add_argument("reply", type=Path)
@@ -97,6 +99,12 @@ def main() -> None:
     adir.mkdir(exist_ok=True)
     rounds = sorted(adir.glob("sent-*.md"), key=lambda p: int(p.stem.split("-")[1]))
     replies = {int(p.stem.split("-")[1]): p for p in adir.glob("result-*.md")}
+    if getattr(args, "redo", False):
+        if not rounds:
+            raise SystemExit("no round to redo: run gate.py sent")
+        if len(rounds) in replies:
+            raise SystemExit(f"round {len(rounds)} already has a reply; it cannot be redone")
+        rounds.pop()   # its sent file is rewritten below
     now = items(text)
     seen: dict = {}
     for p in rounds:
@@ -116,7 +124,11 @@ def main() -> None:
         if n > 2:
             raise SystemExit("the audit has at most two rounds; use the auditor's wording or cut, then gate.py audited")
         if n == 2 and not delta:
-            raise SystemExit("nothing changed since round 1: no round 2 is needed; run gate.py audited")
+            if args.redo:   # the open round has nothing left to send: withdraw it
+                for f in ("sent-2.md", "payload-2.md"):
+                    (adir / f).unlink(missing_ok=True)
+            raise SystemExit("nothing changed since round 1: no round 2 is needed"
+                             + (" (round 2 withdrawn)" if args.redo else "") + "; run gate.py audited")
         payload = text if n == 1 else (
             f"Round 2. These claims are new or reworded since round 1 (IDs as in the current claims.md, "
             f"commit {build['commit']}):\n\n" + "\n\n".join(delta) + "\n")

@@ -37,7 +37,7 @@ the same order: purpose, the path through, the failures.
   definition in the narration the first time it appears, and an entry in
   `glossary`. If a term is not needed, leave it out.
 - **One idea per step,** in 1-2 sentences of about 30 words or fewer. A
-  chapter has 4-12 steps.
+  chapter has 4-12 steps, except the opening and closing ones above.
 - **Write for the ear.** The text is spoken.
   - Use no symbols, parentheses, file paths or code syntax.
   - Say "the driver's step function", not `Driver.step()`.

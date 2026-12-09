@@ -142,9 +142,14 @@ dispatch it, record the result.
 - Register each round as its own call: `--mode audit --phase review --origin
   gate`. Use `--reconsider-of` only when you dispute a reply and ask again.
 - Use the brief below instead of its own.
-- Count each "wrong" row as severity `should` and each "unclear" row as
-  `nit`; `--findings` is the number of wrong rows. The reply file you save
-  for `gate.py result` is the `--report`.
+- Attach each reply with `gate.py result` before you record it. It prints
+  the number of "wrong" rows: pass that as `record result --findings`, with
+  the same reply file as `--report`.
+- Each row is a finding, and its ID is the claim's ID (`S3.2`). Log a
+  disposition for every row with `record dispose`: severity `should` for
+  "wrong", `nit` for "unclear"; outcome `fixed` when you reworded, cited
+  better or cut the claim, `rebutted` when you kept it with `--rebut` (then
+  follow cross-check's rule on disputes).
 - Keep the rows in the form `ID | wrong / unclear | evidence | wording`;
   `gate.py` reads them.
 
@@ -164,12 +169,15 @@ every flagged claim was dealt with. `gate.py ready` will not pass without it.
       cut. Prefer the auditor's corrected wording. You may drop backticks and
       quotation marks from it, since `gate.py` ignores them. A box's claim
       changes when its label, `sub`, `facts` or `about` changes.
-   5. Rebuild and run `shoot.py` again.
+   5. Rebuild, then run `hear.py` (narrated) and `shoot.py` again: new
+      wording can bring new words the voice says wrong.
 2. **Round 2, only what changed.**
    1. If you used the auditor's wording word for word for every fix, or cut
       the claim, skip round 2.
    2. Otherwise run `gate.py sent` again. It writes only the new and changed
-      claims; `gate.py changed` previews them.
+      claims; `gate.py changed` previews them. If you change more claims
+      before the reply comes back, `gate.py sent --redo` rewrites the open
+      round's payload; send that one instead.
    3. Send the same brief naming the new payload file, then attach the reply
       with `gate.py result`.
 3. **After round 2,** there is no third round. For each claim still flagged,
@@ -180,7 +188,7 @@ every flagged claim was dealt with. `gate.py ready` will not pass without it.
      with `--rebut <ID>="<file:line and why>"` and give the evidence in your
      reply.
 
-   Then rebuild and run `shoot.py`.
+   Then rebuild and run `hear.py` (narrated) and `shoot.py`.
 4. **Close it:** `PY scripts/gate.py audited <folder> --by "<auditor model>"`.
    It refuses while any round has no reply, while a flagged claim is still on
    the page unchanged, or while a claim changed after the last round does not
@@ -226,8 +234,9 @@ Only the claims that are wrong or unclear, one row each:
 ID | wrong / unclear | evidence (file:line) | a corrected wording that is
 true and about as short as the original, in plain spoken English: it is read
 aloud, so no backticks, code syntax, file paths or abbreviations, and no
-internal terms other than the glossary's. If no short wording is true, say
-"cut" instead
+internal terms other than the glossary's. It must fit where it is drawn: an
+arrow's label (E) at most 28 characters, a box's subtitle at most 60, a fact
+at most 40. If no wording that short is true, say "cut" instead
 Then one line: how many claims you checked. Under 600 words.
 ```
 
