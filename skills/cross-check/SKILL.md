@@ -74,9 +74,8 @@ AGENTS.md override these.
    `delegate_task` with an explicit `target` (`providerInstanceId`, `model`
    and the effort option). Never send a provider-only target, because T3 then
    picks the first listed model. Use `role: "review"`, `mode: "async"`, and a
-   new `clientRequestId` per call. Outside T3, a Claude lead may use the
-   `chatgpt-review` skill; a Codex lead has no route, so treat the checker as
-   unavailable.
+   new `clientRequestId` per call. Outside T3 there is no route to the other
+   provider, so treat the checker as unavailable.
 
    A same-provider checker named as a subagent (such as `cross-check-reviewer`)
    goes through the Agent tool with that `subagent_type`, in T3 Code and plain
