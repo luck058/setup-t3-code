@@ -6,10 +6,14 @@
         around is not a change). Writes FOLDER/audit/payload-N.md: send exactly
         that file's contents to the auditor (send it again if a call fails).
         Refuses a third round, and says so when nothing changed. --redo rewrites
-        the open round from the current claims, while it has no reply yet.
-    python gate.py result FOLDER REPLY
+        the open round from the current claims, while it has no reply yet. Each
+        payload names a request id, and the auditor's reply must repeat it.
+    python gate.py result FOLDER REPLY [--replace]
         Attach the auditor's reply (a file holding it, word for word) to the
-        open round. Prints the rows it read: ID | wrong/unclear | evidence | wording.
+        open round. Refuses a reply that does not name the round's current
+        request id, and a second reply unless --replace (to correct a reply
+        file that could not be read). Prints the rows it read:
+        ID | wrong/unclear | evidence | wording.
     python gate.py audited FOLDER --by "<auditor model>" [--rebut ID=reason ...]
         Close the audit. Refuses unless every round has a reply; no claim the
         auditor flagged is still on the page unchanged (unless rebutted with
@@ -84,6 +88,7 @@ def main() -> None:
     r = sub.add_parser("result")
     r.add_argument("folder", type=Path)
     r.add_argument("reply", type=Path)
+    r.add_argument("--replace", action="store_true")
     a = sub.add_parser("audited")
     a.add_argument("folder", type=Path)
     a.add_argument("--by", required=True)
@@ -132,9 +137,10 @@ def main() -> None:
         payload = text if n == 1 else (
             f"Round 2. These claims are new or reworded since round 1 (IDs as in the current claims.md, "
             f"commit {build['commit']}):\n\n" + "\n\n".join(delta) + "\n")
+        rid = hashlib.sha256(f"{n}\n{payload}".encode()).hexdigest()[:8]
         (adir / f"sent-{n}.md").write_text(text)
-        (adir / f"payload-{n}.md").write_text(payload)
-        print(f"round {n}: send exactly {adir / f'payload-{n}.md'} "
+        (adir / f"payload-{n}.md").write_text(f"Request {rid}\n\n{payload}")
+        print(f"round {n}, request {rid}: send exactly {adir / f'payload-{n}.md'} "
               f"({'all claims' if n == 1 else f'{len(delta)} claims'}), then gate.py result")
         return
 
@@ -142,7 +148,14 @@ def main() -> None:
         if not rounds:
             raise SystemExit("no round open: run gate.py sent first")
         n = len(rounds)
+        if n in replies and not args.replace:
+            raise SystemExit(f"round {n} already has a reply. Pass --replace only to correct that same reply; "
+                             "a reply to a reconsideration is not attached here (record it with cross-check)")
+        rid = re.match(r"Request (\w+)", (adir / f"payload-{n}.md").read_text())
         reply = args.reply.read_text()
+        if rid and not re.search(rf"\brequest\W+{rid.group(1)}\b", reply, re.I):
+            raise SystemExit(f"the reply does not name request {rid.group(1)}, the one in audit/payload-{n}.md. "
+                             "It may answer an earlier payload: send the current one")
         found = rows(reply)
         unread = [l for l in lines(reply) if ROWISH.match(l) and not row(l)]
         if unread:
@@ -157,8 +170,7 @@ def main() -> None:
         wrong = sum(1 for _, v, _, _ in found if v.lower() == "wrong")
         print(f"round {n}: {len(found)} row(s) ({wrong} wrong, {len(found) - wrong} unclear): "
               + ", ".join(f"{i} {v}" for i, v, _, _ in found))
-        print(f"pass --findings {wrong} to cross-check's record result (wrong rows only). "
-              "Running result again on this round replaces the attached reply.")
+        print(f"pass --findings {wrong} to cross-check's record result (wrong rows only)")
         return
 
     if args.cmd == "audited":

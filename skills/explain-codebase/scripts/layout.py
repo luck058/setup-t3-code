@@ -6,7 +6,8 @@ The writer places boxes in `rows`: the diagram's own rows hold its top-level
 boxes and groups, and each group's rows hold that group's members. An id
 repeated in adjacent cells spans them, across or down; "." is an empty cell.
 Groups are laid out from the inside out, so each one keeps its own arrangement.
-On a narrow screen every container stacks its members in declaration order.
+On a narrow screen every container stacks its members in declaration order
+(phone_order); claims.md lists them the same way.
 Arrows are routed around boxes on an 8 px grid; their labels go beside them
 where nothing else is.
 """
@@ -534,6 +535,18 @@ def seg_hits(r, s):
 
 
 # ---------- entry point
+
+def phone_order(d: dict) -> tuple[dict, list[str]]:
+    """Each container's members, and every box and group id, in the order a phone stacks them."""
+    D = Diagram(d, False)
+
+    def walk(cid):
+        for m in D.members[cid]:
+            yield m
+            if m in D.groups:
+                yield from walk(m)
+    return D.members, list(walk(None))
+
 
 def layout(d: dict, wide: bool, tokens: dict | None = None) -> dict:
     """tokens: arrow id -> the widest token text that moves along it in any step."""

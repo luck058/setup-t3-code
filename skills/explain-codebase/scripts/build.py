@@ -34,7 +34,7 @@ from pathlib import Path
 
 import yaml
 
-from layout import MAX_DEPTH, layout, text_w
+from layout import MAX_DEPTH, layout, phone_order, text_w
 
 SKILL = Path(__file__).resolve().parent.parent
 CACHE = Path(os.environ.get("EXPLAIN_CACHE", Path.home() / ".cache/explain-codebase"))
@@ -238,9 +238,9 @@ def check_spec(spec: dict) -> None:
             bad(f"{cw}.steps: expected at least one step")
             continue
         # writing.md's shape: an opening chapter of 3-6 steps, middle ones of 4-12, a closing summary of 1-2
-        least = 1 if ci == len(chapters) - 1 else 3 if ci == 0 else 4
+        least, most = (1, 2) if ci == len(chapters) - 1 else (3, 6) if ci == 0 else (4, 12)
         if len(ch["steps"]) < least:
-            warnings.append(f"{cw}: {len(ch['steps'])} steps; a chapter here reads best with {least}-12 (merge it into a neighbour)")
+            warnings.append(f"{cw}: {len(ch['steps'])} steps; this chapter reads best with {least}-{most} (merge it into a neighbour)")
         if ch["diagram"] == spec.get("map"):
             run, last = [], None
             for si, s in enumerate(ch["steps"] + [{}]):
@@ -674,12 +674,14 @@ def claims_md(spec, diagrams, chapters, glossary, repo) -> str:
         if g.get("detail_of"):
             L += [f"(A close-up of the map's box '{g['detail_of']}'. Boxes marked 'from the map' are checked there.)"]
         glab = {gr["id"]: gr["label"] for gr in g["groups"]}
-        for gr in g["groups"]:
-            inside = [n["label"] for n in g["nodes"] if n.get("group") == gr["id"]] + \
-                [x["label"] for x in g["groups"] if x.get("parent") == gr["id"]]
+        members, order = phone_order(g)   # list boxes in the order a phone stacks them
+        at = {x: i for i, x in enumerate(order)}
+        label = {x["id"]: x["label"] for x in g["nodes"] + g["groups"]}
+        for gr in sorted(g["groups"], key=lambda x: at.get(x["id"], len(at))):
+            inside = [label[m] for m in members.get(gr["id"], [])]
             L += [f"- R:{did}.{gr['id']} Box labelled \"{gr['label']}\"" + (f" ({gr['sub']})" if gr.get("sub") else "") +
                   (f", inside \"{glab[gr['parent']]}\"" if gr.get("parent") else "") + " holding: " + ", ".join(inside)]
-        for n in g["nodes"]:
+        for n in sorted(g["nodes"], key=lambda x: at.get(x["id"], len(at))):
             if n.get("_use"):
                 L += [f"- N:{did}.{n['id']} **{n['label']}** (from the map" +
                       (f"; drawn inside \"{glab[n['group']]}\")" if n.get("group") else ")")]

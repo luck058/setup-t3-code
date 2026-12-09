@@ -91,8 +91,8 @@ The build places every box itself; the page draws what it placed.
   with `group`; a group joins another with `parent`. Number stages in their
   labels ("4  Acceptance") when order matters.
 - **On a phone** every container's members are stacked in the order they are
-  declared, and `claims.md` lists them in that order too. `rows` does not
-  change it, so a loop drawn in two columns still reads in flow order. Declare
+  declared (a group where its first box is), and `claims.md` lists them in
+  that same order. `rows` does not change it, so a loop drawn in two columns still reads in flow order. Declare
   boxes in the order a reader should meet them. A box there shows its label
   and `sub`; `facts` and the file show only on a laptop. An arrow label that does
   not fit on a phone is left off: the line under the drawing says the arrow in

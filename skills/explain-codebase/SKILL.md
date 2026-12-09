@@ -142,9 +142,10 @@ dispatch it, record the result.
 - Register each round as its own call: `--mode audit --phase review --origin
   gate`. Use `--reconsider-of` only when you dispute a reply and ask again.
 - Use the brief below instead of its own.
-- Attach each reply with `gate.py result` before you record it. It prints
-  the number of "wrong" rows: pass that as `record result --findings`, with
-  the same reply file as `--report`.
+- Attach each round's reply with `gate.py result` before you record it. It
+  prints the number of "wrong" rows: pass that as `record result --findings`,
+  with the same reply file as `--report`. A reply to a `--reconsider-of`
+  call is not a round: record it with cross-check only.
 - Each row is a finding, and its ID is the claim's ID (`S3.2`). Log a
   disposition for every row with `record dispose`: severity `should` for
   "wrong", `nit` for "unclear"; outcome `fixed` when you reworded, cited
@@ -237,7 +238,8 @@ aloud, so no backticks, code syntax, file paths or abbreviations, and no
 internal terms other than the glossary's. It must fit where it is drawn: an
 arrow's label (E) at most 28 characters, a box's subtitle at most 60, a fact
 at most 40. If no wording that short is true, say "cut" instead
-Then one line: how many claims you checked. Under 600 words.
+Then one line: "Checked <how many> claims, request <the id on the payload's
+first line>". Under 600 words.
 ```
 
 ## Rules
