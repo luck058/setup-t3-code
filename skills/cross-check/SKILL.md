@@ -1,6 +1,6 @@
 ---
 name: cross-check
-description: Consult an independent model from another provider (for an Opus lead, GPT Sol) as a read-only checker. Use when the user asks to cross-check, fact-check, get the other model's blind take, or have it challenge or review a plan or diff; when the `lead` pipeline reaches a gate; or, on your own judgment at most once per phase, before committing to a decision that is costly to reverse or rests on a premise you have not verified. Not for small, low-risk changes.
+description: Consult an independent model, by default from another provider (for an Opus lead, GPT Sol), as a read-only checker. Use when the user asks to cross-check, fact-check, get the other model's blind take, or have it challenge or review a plan or diff; when the `lead` pipeline reaches a gate; or, on your own judgment at most once per phase, before committing to a decision that is costly to reverse or rests on a premise you have not verified. Not for small, low-risk changes.
 ---
 
 # Cross-check
@@ -30,6 +30,10 @@ AGENTS.md override these.
   `orchestrator_capabilities` lists. Never use Astra or Fable unless the owner
   names them. If the family is not listed, the checker is unavailable. Do not
   substitute another model.
+- **Same-provider checker:** only when the owner's global instructions name
+  one (a machine with a single provider). Its model and effort are whatever
+  that checker defines. Call it "same-provider" next to its model in every
+  report.
 - **Effort, per model in any role:** Sol `reasoningEffort: "xhigh"`, Opus
   `effort: "medium"`. Each provider names the option differently; use the
   name from the capabilities output.
@@ -73,11 +77,20 @@ AGENTS.md override these.
    new `clientRequestId` per call. Outside T3, a Claude lead may use the
    `chatgpt-review` skill; a Codex lead has no route, so treat the checker as
    unavailable.
+
+   A same-provider checker named as a subagent (such as `cross-check-reviewer`)
+   goes through the Agent tool with that `subagent_type`, in T3 Code and plain
+   Claude Code alike, with `run_in_background: false` where the tool offers
+   it. If the subagent type is not listed, the checker is unavailable. Such a
+   reviewer cannot run commands, so put the git output it needs in the brief:
+   the `git diff` and `git status --short` output for a diff review, and the
+   files at the pinned commit for a pinned blind brief.
 5. **Wait at a gate.** Do nothing that depends on the result until it arrives
    and every material finding is closed: fixed, accepted by the owner, or
    rebutted and settled under Disputes below. That covers implementing a
    reviewed plan and committing a reviewed diff. Do not edit the checkout
-   while a review runs. End your turn; completion wakes you. Do not poll.
+   while a review runs. An Agent call that returns the reply has arrived;
+   otherwise end your turn and completion wakes you. Do not poll.
    If the checker cannot answer, follow Unavailable checker: a plan review
    still blocks; other gates open with a flag.
 6. **Take the result.** Save the reply and check the checkout:
@@ -130,7 +143,8 @@ the rebuttal loses, fix the finding or have the owner accept it, and log that.
 
 ## Unavailable checker
 
-The family is not listed, the call errors or times out, or there is no reply.
+The family or subagent is not listed, the call errors or times out, or there
+is no reply.
 None of these is approval.
 
 1. Retry once with `--retry-of`.

@@ -1,6 +1,6 @@
 ---
 name: lead
-description: Opt-in pipeline for coding work with cross-model check-ins at fixed gates. You lead; the other provider's flagship checks your thinking before the plan, the plan before you implement it, and the diff before you commit. Ends at a committed local branch, "ready for you". Run only when the user invokes it.
+description: Opt-in pipeline for coding work with cross-model check-ins at fixed gates. You lead; cross-check's checker reviews your thinking before the plan, the plan before you implement it, and the diff before you commit. Ends at a committed local branch, "ready for you". Run only when the user invokes it.
 disable-model-invocation: true
 argument-hint: "<the coding task>"
 ---
@@ -8,7 +8,7 @@ argument-hint: "<the coding task>"
 # Lead
 
 You run a coding task from request to a committed local branch. An
-independent checker from the other provider reviews you at fixed gates.
+independent checker (cross-check's checker) reviews you at fixed gates.
 Every check-in goes through the `cross-check` skill: load it now and follow
 its steps, defaults, dispute rule and unavailable-checker rule for each call.
 This skill only says which calls to make and when.
