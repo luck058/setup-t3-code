@@ -16,3 +16,7 @@ Created in [T3 Code](https://t3.codes).
 Each skill and global file is a symlink back to this repo, so edits here take effect at once.
 Other entries in those directories are left alone. Re-run after adding or
 removing a skill.
+
+## License
+
+[MIT](LICENSE). `skills/unslop` keeps its own MIT licence from pstack.
