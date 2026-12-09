@@ -1,0 +1,129 @@
+# Example spec: explains examples/tiny/shop.py. From this skill's folder, build it with
+#   python scripts/build.py examples/tiny/spec.yaml --working-tree --out /tmp/tiny
+# It builds from a copy anywhere too: give build.py the copy's spec.yaml.
+# It shows an overview with a box inside a box, and a close-up of one box.
+title: How the tiny shop takes an order
+summary: One order, followed from the basket to the receipt email.
+repo: .                    # this folder; file paths below are relative to it
+format: narrated
+size: function
+map: shop
+lexicon:
+  pence: pence
+glossary:
+  gateway: The outside payment service that takes the money from the customer's card.
+  receipt: The record of a finished order, kept so the shop can look it up later.
+
+diagrams:
+  shop:
+    title: The tiny shop
+    rows:                  # the top level: the customer, this codebase, and the three services
+      - [customer, ours, gateway]
+      - [., ours, store]
+      - [., ours, mailer]
+    groups:
+      - id: ours
+        label: This codebase
+        sub: shop.py
+        rows: [[checkout], [price]]
+    nodes:
+      - {id: customer, label: Customer, kind: person, sub: places an order, about: The person placing the order.}
+      - id: checkout
+        label: checkout()
+        sub: → a payment id
+        facts: [refuses an empty basket, "charges, saves, then emails"]
+        group: ours
+        about: Prices the order, charges the card, keeps a receipt and emails it.
+        ref: {file: shop.py, find: "def checkout("}
+      - id: price
+        label: price()
+        sub: → the total in pence
+        facts: ["price times quantity, summed"]
+        group: ours
+        about: Multiplies each item's price by its quantity and adds them up, in pence.
+        ref: {file: shop.py, find: "def price("}
+      - {id: gateway, label: Payment gateway, kind: external, sub: takes the money, about: The outside payment service.}
+      - {id: store, label: Store, kind: external, sub: keeps receipts, about: Where receipts are saved.}
+      - {id: mailer, label: Mailer, kind: external, sub: sends email, about: Sends the receipt email.}
+    edges:
+      - {id: order, from: customer, to: checkout, kind: hands, label: order}
+      - id: total
+        from: checkout
+        to: price
+        kind: calls
+        label: asks for total
+        ref: {file: shop.py, find: "total = price(order)", lines: 1}
+      - {id: charge, from: checkout, to: gateway, kind: calls, label: charges card, ref: {file: shop.py, find: "gateway.charge(", lines: 1}}
+      - {id: save, from: checkout, to: store, kind: writes, label: saves receipt, ref: {file: shop.py, find: "store.save(", lines: 1}}
+      - {id: mail, from: checkout, to: mailer, kind: alerts, label: emails customer, ref: {file: shop.py, find: "mailer.send(", lines: 1}}
+
+  inside-checkout:         # a close-up: each step of checkout gets its own box
+    title: Inside checkout()
+    detail_of: checkout
+    rows:                  # one row per step, so each outside box sits level with the step that uses it
+      - [steps, .]
+      - [steps, gateway]
+      - [steps, store]
+      - [steps, mailer]
+    groups:
+      - id: steps
+        label: checkout()
+        sub: in this order
+        rows: [[total-check], [pay], [keep], [tell]]
+    nodes:
+      - id: total-check
+        label: 1  Price it
+        sub: stops an empty basket
+        group: steps
+        ref: {file: shop.py, find: "if total == 0"}
+      - {id: pay, label: 2  Charge, sub: → a payment id, group: steps, ref: {file: shop.py, find: "payment_id = gateway.charge("}}
+      - {id: keep, label: 3  Keep a receipt, sub: under the payment id, group: steps, ref: {file: shop.py, find: "receipt = {"}}
+      - {id: tell, label: 4  Email it, sub: the amount paid, group: steps, ref: {file: shop.py, find: "mailer.send("}}
+      - use: gateway       # the same box as on the map
+      - use: store
+      - use: mailer
+    edges:
+      - {id: s1, from: total-check, to: pay, kind: hands, label: total}
+      - {id: s2, from: pay, to: keep, kind: hands, label: payment id}
+      - {id: s3, from: keep, to: tell, kind: hands, label: total}
+      - {id: charge2, from: pay, to: gateway, kind: calls, label: charges card, ref: {file: shop.py, find: "gateway.charge(", lines: 1}}
+      - {id: save2, from: keep, to: store, kind: writes, label: saves receipt, ref: {file: shop.py, find: "store.save(", lines: 1}}
+      - {id: mail2, from: tell, to: mailer, kind: alerts, label: emails customer, ref: {file: shop.py, find: "mailer.send(", lines: 1}}
+
+chapters:
+  - title: The whole picture
+    diagram: shop
+    steps:
+      - say: This page follows one order through the tiny shop, from the basket to the email.
+        framing: true
+        show: [customer, checkout]
+      - say: A box inside a box is part of it. Checkout and price both live in this codebase; the three boxes with dashed edges are outside services.
+        framing: true
+        show: [price, gateway, store, mailer]
+        focus: [ours]
+      - say: The customer hands an order to checkout, which does all the work.
+        show: [order]
+        focus: [checkout]
+        move: {edge: order, token: order}
+        code: {file: shop.py, find: "def checkout(", lines: 10, mark: ["def checkout("]}
+      - say: First, checkout asks price for the total. Price multiplies each item by its quantity, in pence.
+        show: [total]
+        focus: [total]
+        code: {file: shop.py, find: "def price(", lines: 3, mark: ["return sum("]}
+  - title: Inside checkout
+    diagram: inside-checkout
+    steps:
+      - say: An empty basket stops here, with an error.
+        focus: [total-check]
+        code: {file: shop.py, find: "total = price(order)", lines: 3, mark: ["if total == 0", "raise ValueError"]}
+      - say: Then checkout asks the payment gateway to charge the card, and gets a payment id back.
+        focus: [charge2]
+        move: {edge: charge2, token: total}
+        code: {file: shop.py, find: "payment_id = gateway.charge(", lines: 1, mark: ["gateway.charge("]}
+      - say: It saves a receipt in the store, under the payment id.
+        focus: [save2]
+        move: {edge: save2, token: receipt}
+        code: {file: shop.py, find: "receipt = {", lines: 2, mark: ["store.save("]}
+      - say: Finally it emails the customer the amount they paid, and returns the payment id.
+        focus: [mail2]
+        code: {file: shop.py, find: "mailer.send(", lines: 2, mark: ["mailer.send(", "return payment_id"]}
