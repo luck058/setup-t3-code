@@ -1,15 +1,16 @@
 """Listen to the narration: transcribe it locally and list every word that differs.
 
-    python hear.py FOLDER        (FOLDER holds out/audio.mp3 and build.json)
+    python hear.py FOLDER [--all]   (FOLDER holds out/audio.mp3 and build.json)
 
 Agents cannot listen, so this turns the audio back into text with faster-whisper
 (base.en, from the cache; nothing leaves the machine) and compares each step's
-words with what was meant to be said. Every difference is listed, step by step.
-Some are the transcriber's mistakes, not the voice's: a step whose only difference
-is at most two of: a word split or joined ("check out"), one or two dropped short
-words, one added word, or one word swapped for another, is marked "(probably the
-transcriber)". Judge each one, and fix real mispronunciations with
-a `lexicon` entry in the spec (the spoken form).
+words with what was meant to be said, step by step. Some differences are the
+transcriber's mistakes, not the voice's: a step whose only difference is at most
+two of: a word split or joined ("check out"), one or two dropped short words, one
+added word, or one word swapped for another, is probably the transcriber's. Those
+steps are only numbered at the end; --all shows them in full too. Judge each step
+shown, and fix real mispronunciations with a `lexicon` entry in the spec (the
+spoken form).
 Always exits 0.
 """
 
@@ -55,7 +56,9 @@ def minor(op: str, said: list[str], heard: list[str]) -> bool:
 
 
 def main() -> None:
-    folder = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else None
+    args = [a for a in sys.argv[1:] if a != "--all"]
+    show_all = "--all" in sys.argv[1:]
+    folder = Path(args[0]).resolve() if args else None
     if not folder or not (folder / "build.json").exists():
         raise SystemExit(__doc__)
     info = json.loads((folder / "build.json").read_text())
@@ -114,13 +117,19 @@ def main() -> None:
         if diffs:
             rows.append((sm.ratio(), i, st, diffs, slip))
     total = sum(len(words(s["say"])) for s in steps)
-    print(f"{len(steps)} steps, {total} words; {len(rows)} step(s) with differences")
+    slips = [i + 1 for _, i, _, _, slip in rows if slip]
+    print(f"{len(steps)} steps, {total} words; {len(rows)} step(s) with differences, "
+          f"{len(slips)} of them probably the transcriber's")
     for ratio, i, st, diffs, slip in rows:
+        if slip and not show_all:
+            continue
         t = st["start"]
         print(f"\nstep {i + 1} at {int(t) // 60}:{int(t) % 60:02d} (match {ratio:.2f})" + (" (probably the transcriber)" if slip else ""))
         print(f"  text:  {st.get('text', st['say'])}")
         for d in diffs:
             print(f"  heard: {d}")
+    if slips and not show_all:
+        print(f"\nprobably the transcriber (not shown; --all shows them): steps {', '.join(map(str, slips))}")
 
 
 if __name__ == "__main__":

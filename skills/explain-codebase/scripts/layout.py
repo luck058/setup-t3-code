@@ -484,8 +484,9 @@ def place_labels(D: Diagram, routes, headers, bounds):
             # On a phone a label that does not fit is left off: the line under the drawing
             # says the arrow in full whenever a step is about it.
             if D.wide:
-                D.problems.append(f"the label of arrow '{e['id']}' (\"{e['label']}\") has no free space beside its line; "
-                                  "shorten it, or leave more room between those boxes in rows")
+                D.problems.append(f"the label of arrow '{e['id']}' (\"{e['label']}\", {e['from']} to {e['to']}) has no "
+                                  f"free space beside its line; shorten it, or leave an empty cell (\".\") or a row "
+                                  f"between {e['from']} and {e['to']} in rows")
     return labs
 
 

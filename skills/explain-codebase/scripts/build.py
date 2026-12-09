@@ -508,9 +508,15 @@ def main() -> None:
         scale = min(1.15, BOARD_W / (W + BOARD_PAD), bh / (H + BOARD_PAD))
         if SMALLEST_TEXT * scale < MIN_TEXT:
             k = SMALLEST_TEXT / MIN_TEXT
-            bad(f"diagrams.{did}: laid out for a laptop it is {W:.0f}x{H:.0f}px, so its smallest text would be "
-                f"{SMALLEST_TEXT * scale:.1f}px on screen (at least {MIN_TEXT:.0f}); it fits {BOARD_W * k - BOARD_PAD:.0f}x"
-                f"{bh * k - BOARD_PAD:.0f}. Use more rows and fewer columns, shorter facts, or move detail to a close-up")
+            fw, fh = BOARD_W * k - BOARD_PAD, bh * k - BOARD_PAD
+            over = []
+            if W > fw:
+                over.append(f"{W - fw:.0f}px too wide{widest_row(d, lay['wide'])}: use fewer columns or shorter labels and facts")
+            if H > fh:
+                over.append(f"{H - fh:.0f}px too tall: use fewer rows, or fewer facts in the tallest boxes")
+            bad(f"diagrams.{did}: laid out for a laptop it is {W:.0f}x{H:.0f}px; it must fit {fw:.0f}x{fh:.0f} "
+                f"for its smallest text to be {MIN_TEXT:.0f}px on screen. It is " + "; and ".join(over)
+                + ". Or move detail to a close-up")
         d["layout"] = lay
         diagrams[did] = d
 
@@ -532,7 +538,8 @@ def main() -> None:
                     for m in c.get("mark") or []:
                         hit = [cc["line"] + i for i, l in enumerate(cc["lines"]) if m in l]
                         if not hit:
-                            bad(f"{w}.code.mark: {m!r} is not on any of the {len(cc['lines'])} lines shown from {cc['file']}:{cc['line']}")
+                            bad(f"{w}.code.mark: {m!r} is not on any of the {len(cc['lines'])} lines shown from {cc['file']}:{cc['line']}"
+                                + ("; a mark is matched within one line, so give each line its own mark" if "\n" in m else ""))
                         marks += hit
                     st["code"] = {"id": sid, "mark": sorted(set(marks))}
                     st["_cites"].append({**cc, "mark": set(marks)})
@@ -571,7 +578,10 @@ def main() -> None:
         t = lambda: len(pcm) / (rate * 2)
         silence = lambda s: b"\x00\x00" * int(rate * s)
         pcm += silence(0.3)
+        # A step's speech is cached by its words, so only new or changed steps take time.
+        print("recording the narration (steps recorded before are reused)", flush=True)
         for ci, ch in enumerate(chapters):
+            print(f"  chapter {ci + 1} of {len(chapters)}", flush=True)
             if ci:
                 pcm += silence(CHAPTER_GAP - STEP_GAP)
             ch["start"] = round(t(), 3)
@@ -643,6 +653,18 @@ def main() -> None:
           f"commit {repo.commit[:7]}{' (working tree)' if repo.working_tree else ''}")
     print(f"publish: {', '.join(str(out / p) for p in info['publish'])}")
     print(f"claims: {folder / 'claims.md'} sha256 {claims_hash[:16]}")
+
+
+def widest_row(d: dict, L: dict) -> str:
+    """' (the widest row holds a, b, c)' for the diagram's own rows, from the laptop layout."""
+    rect = {k: v["r"] for part in ("nodes", "groups") for k, v in (L.get(part) or {}).items()}
+    best = None
+    for row in d.get("rows") or []:
+        ids = [x for x in dict.fromkeys(row) if x in rect]
+        if ids:
+            w = max(rect[x][0] + rect[x][2] for x in ids) - min(rect[x][0] for x in ids)
+            best = max(best or (0, []), (w, ids))
+    return f" (the widest row holds {', '.join(best[1])})" if best else ""
 
 
 def esc(s: str) -> str:

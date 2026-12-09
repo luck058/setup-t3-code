@@ -59,7 +59,7 @@ chapters:
           file: src/wf/cli.py
           find: "def cmd_start"   # text that occurs exactly once in the file
           lines: 12         # how many lines from the anchor (1-30, default 10)
-          mark: ["Brief.load("]   # required: highlight the lines containing these texts
+          mark: ["Brief.load("]   # required: highlight the lines containing these texts (each within one line)
         refs:               # optional: evidence for the claim, not shown
           - {file: src/wf/driver.py, find: "def create(", lines: 20}
 ```

@@ -18,7 +18,8 @@
         Close the audit. Refuses unless every round has a reply; no claim the
         auditor flagged is still on the page unchanged (unless rebutted with
         evidence); and every claim changed after the last round uses the
-        auditor's suggested wording for it, word for word.
+        auditor's suggested wording for it, word for word (a note in [brackets]
+        in the wording is ignored).
     python gate.py ready FOLDER
         Exit 0 only if the current claims are the audited ones and the current
         page passed shoot.py. Run it right before publishing.
@@ -200,6 +201,7 @@ def main() -> None:
             sent_by_id = {cid: k for k, (cid, _) in items(p.read_text()).items()}
             for cid, verdict, _, wording in rows(replies[i].read_text()):
                 flagged += 1
+                wording = re.sub(r"\[[^\]]*\]", "", wording)   # a note in brackets is not page text
                 if i == len(rounds) and norm(wording).rstrip(". ") not in ("", "cut"):   # "cut": the claim must go
                     last_words.append(norm(wording))
                 k = sent_by_id.get(cid)

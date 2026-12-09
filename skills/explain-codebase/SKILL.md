@@ -72,7 +72,9 @@ file). `PY` is `~/.cache/explain-codebase/venv/bin/python`.
    on screen) or `refs` (used only for checking).
 6. **Build:** `PY scripts/build.py <folder>/spec.yaml`. It lists the problems it
    finds: first the spec's shape, then the code anchors. Fix them and rebuild
-   until it passes. Read its warnings too.
+   until it passes. Read its warnings too. The first narrated build records
+   every step and takes several minutes; later builds record only new or
+   changed steps.
 7. **Check the page:** `PY scripts/shoot.py <folder>`. It visits every step at
    laptop and phone size under the publishing site's security rules, once
    more with the web font blocked. Fix every failure. Then look at every image
@@ -86,9 +88,10 @@ file). `PY` is `~/.cache/explain-codebase/venv/bin/python`.
    - a marked code line that is not the one the step talks about.
 
    Fix what you see in the spec, rebuild, and run it again.
-8. **Listen** (narrated only): `PY scripts/hear.py <folder>`. It lists every
-   word the transcriber heard differently, and marks steps whose differences
-   are probably the transcriber's. Add a `lexicon` entry (the spoken form)
+8. **Listen** (narrated only): `PY scripts/hear.py <folder>`. It shows in
+   full each step where the transcriber heard words differently, except steps
+   whose differences are probably the transcriber's own: it only numbers those
+   (`--all` shows them too). Add a `lexicon` entry (the spoken form)
    only for a word it shows the voice saying wrong, such as a name, an
    abbreviation or a code identifier. Rebuild, then run `shoot.py` again.
 9. **Proofread the claims yourself** before anyone else does. Go through
@@ -140,7 +143,8 @@ another provider and records the call. Use its mechanics: register the call,
 dispatch it, record the result.
 - Run its `record` script from inside the repository you are explaining.
 - Register each round as its own call: `--mode audit --phase review --origin
-  gate`. Use `--reconsider-of` only when you dispute a reply and ask again.
+  gate`. Gate calls do not count against cross-check's one self-started call
+  per phase. Use `--reconsider-of` only when you dispute a reply and ask again.
 - Use the brief below instead of its own.
 - Attach each round's reply with `gate.py result` before you record it. It
   prints the number of "wrong" rows: pass that as `record result --findings`,
@@ -233,9 +237,9 @@ case.
 ## What to return
 Only the claims that are wrong or unclear, one row each:
 ID | wrong / unclear | evidence (file:line) | a corrected wording that is
-true and about as short as the original, in plain spoken English: it is read
-aloud, so no backticks, code syntax, file paths or abbreviations, and no
-internal terms other than the glossary's. It must fit where it is drawn: an
+true and no longer than the original, in plain spoken English, with no notes:
+it is read aloud, so no backticks, code syntax, file paths or abbreviations,
+and no internal terms other than the glossary's. It must fit where it is drawn: an
 arrow's label (E) at most 28 characters, a box's subtitle (N) at most 60, a
 shaded area's subtitle (R) or a fact at most 40. If no wording that short is true, say "cut" instead
 Then one line: "Checked <how many> claims, request <the id on the payload's
