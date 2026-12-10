@@ -147,8 +147,9 @@ def cmd_call(args):
             fail(2, f"no call {args.retry_of} in this task")
         if original.get("retry_of"):
             fail(3, f"{args.retry_of} is itself a retry: the review is missing")
-        if results.get(args.retry_of, {}).get("status") != "failed":
-            fail(2, f"{args.retry_of} has not failed, so it needs no retry")
+        result = results.get(args.retry_of, {})
+        if result.get("status") != "failed" and not result.get("checkout_changed"):
+            fail(2, f"{args.retry_of} has not failed or changed the checkout, so it needs no retry")
         if any(c.get("retry_of") == args.retry_of for c in calls.values()):
             fail(3, f"{args.retry_of} was already retried once: the review is missing")
         args.mode, args.phase, args.origin = original["mode"], original["phase"], original["origin"]
@@ -214,7 +215,8 @@ def cmd_result(args):
            + (" — CHECKOUT CHANGED during review" if changed else ""))
     if changed:
         fail(4, "the checkout changed while the checker ran: inspect `git status` and "
-                "`git log`, revert anything the checker wrote, and tell the owner")
+                "`git log`, revert anything the checker wrote, tell the owner, and rerun "
+                f"the review with --retry-of {args.call}")
 
 
 def cmd_dispose(args):

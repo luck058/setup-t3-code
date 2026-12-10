@@ -111,8 +111,10 @@ AGENTS.md override these.
 
    `result` stores the reply, brief and draft under the task's `reports/`,
    so the pre-review version stays viewable. The script compares HEAD, the
-   working-tree diff and untracked files with their state at dispatch. If
-   the checker changed the checkout, revert its changes and tell the owner.
+   working-tree diff and untracked files with their state at dispatch. On a
+   change (exit 4), find out who made it, since you or the owner may have,
+   revert anything the checker wrote, and tell the owner. That review does
+   not count for a gate: rerun it with `--retry-of <call>`.
 7. **Disposition every finding** with evidence, then log it:
 
    ```bash
