@@ -252,17 +252,19 @@ def cmd_summary(args):
     for cid, c in calls.items():
         res = results.get(cid)
         status = res["status"] if res else "pending"
-        outcomes = Counter(d["outcome"] for d in disposed[cid].values())
         material = [d for d in disposed[cid].values() if d["severity"] != "nit"]
+        outcomes = Counter(d["outcome"] for d in material)
+        nits = Counter(d["outcome"] for d in disposed[cid].values() if d["severity"] == "nit")
         rebutted = [d["finding"] for d in material
                     if d["outcome"] == "rebutted" and not d.get("settled_by")]
         line = f"  {cid} {c['mode']} ({c['origin']}, {c['phase']}): {status}"
         if res and res.get("findings") is not None:
             open_count = res["findings"] - len(material)
             line += f", {res['findings']} blocker/should finding(s)"
-            if outcomes:
-                line += "; dispositions: " + ", ".join(
-                    f"{n} {o}" for o, n in sorted(outcomes.items()))
+            for label, tally in (("dispositions", outcomes), ("nits", nits)):
+                if tally:
+                    line += f"; {label}: " + ", ".join(
+                        f"{n} {o}" for o, n in sorted(tally.items()))
             if open_count > 0:
                 line += f"; {open_count} blocker/should WITHOUT A DISPOSITION"
             if rebutted:
@@ -301,14 +303,19 @@ def cmd_stats(args):
         mode = calls.get((task, cid), {}).get("mode")
         if not mode:
             continue
-        unsettled = r["outcome"] == "rebutted" and r["severity"] != "nit" \
-            and not r.get("settled_by")
+        # `findings` counts only blocker and should, so nits stay out of the outcomes.
+        if r["severity"] == "nit":
+            per[mode]["nits"] += 1
+            continue
+        unsettled = r["outcome"] == "rebutted" and not r.get("settled_by")
         per[mode]["disputed" if unsettled else r["outcome"]] += 1
-    cols = ["calls", "ok", "failed", "findings", *OUTCOMES, "disputed"]
+    cols = ["calls", "ok", "failed", "findings", "fixed", "rebutted", "accepted",
+            "disputed", "nits"]
     print("mode     " + " ".join(f"{c:>9}" for c in cols))
     for mode in MODES:
         print(f"{mode:<9}" + " ".join(f"{per[mode][c]:>9}" for c in cols))
-    print("Real findings = fixed + accepted. False alarms = rebutted (settled). "
+    print("Outcomes cover blocker and should findings; nits = nits disposed. "
+          "Real findings = fixed + accepted. False alarms = rebutted (settled). "
           "Disputed = rebutted, not yet settled.")
 
 
