@@ -252,17 +252,19 @@ def cmd_summary(args):
     for cid, c in calls.items():
         res = results.get(cid)
         status = res["status"] if res else "pending"
-        outcomes = Counter(d["outcome"] for d in disposed[cid].values())
         material = [d for d in disposed[cid].values() if d["severity"] != "nit"]
+        outcomes = Counter(d["outcome"] for d in material)
+        nits = Counter(d["outcome"] for d in disposed[cid].values() if d["severity"] == "nit")
         rebutted = [d["finding"] for d in material
                     if d["outcome"] == "rebutted" and not d.get("settled_by")]
         line = f"  {cid} {c['mode']} ({c['origin']}, {c['phase']}): {status}"
         if res and res.get("findings") is not None:
             open_count = res["findings"] - len(material)
             line += f", {res['findings']} blocker/should finding(s)"
-            if outcomes:
-                line += "; dispositions: " + ", ".join(
-                    f"{n} {o}" for o, n in sorted(outcomes.items()))
+            for label, tally in (("dispositions", outcomes), ("nits", nits)):
+                if tally:
+                    line += f"; {label}: " + ", ".join(
+                        f"{n} {o}" for o, n in sorted(tally.items()))
             if open_count > 0:
                 line += f"; {open_count} blocker/should WITHOUT A DISPOSITION"
             if rebutted:
