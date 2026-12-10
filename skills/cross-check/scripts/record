@@ -6,7 +6,9 @@ State lives in $AGENT_COLLAB_HOME, else $XDG_STATE_HOME/agent-collab, else
 
   events.jsonl                    every event of every task, append-only
   tasks/<repo>/<task>/record.md   the human-readable record of one task
-  tasks/<repo>/<task>/reports/    each checker's raw reply, one file per call
+  tasks/<repo>/<task>/reports/    per call: the checker's raw reply (<call>.md),
+                                  its brief (<call>.brief.md) and the draft
+                                  answer or plan before review (<call>.draft.md)
 
 Exit codes: 0 ok, 2 bad input, 3 a cap blocks the call (ask the owner),
 4 the checkout changed while the checker ran.
@@ -195,11 +197,15 @@ def cmd_result(args):
         fail(2, f"{args.call} already has a result")
     if args.status == "ok" and (not args.report or args.findings is None):
         fail(2, "an ok result needs --report and --findings (count of blocker and should findings)")
-    if args.report:
-        src = Path(args.report)
-        if not src.is_file():
-            fail(2, f"no report file {src}")
-        shutil.copyfile(src, task_dir(key) / "reports" / f"{args.call}.md")
+    copies = {"report": (args.report, f"{args.call}.md"),
+              "brief": (args.brief, f"{args.call}.brief.md"),
+              "draft": (args.draft, f"{args.call}.draft.md")}
+    for kind, (name, _) in copies.items():
+        if name and not Path(name).is_file():
+            fail(2, f"no {kind} file {name}")
+    for name, target in copies.values():
+        if name:
+            shutil.copyfile(name, task_dir(key) / "reports" / target)
     changed = checkout_state() != call["checkout"]
     append({"type": "result", "task": key, "call": args.call, "status": args.status,
             "findings": args.findings, "checkout_changed": changed},
@@ -337,6 +343,8 @@ def main():
     s.add_argument("--status", required=True, choices=("ok", "failed"))
     s.add_argument("--report", help="file holding the raw reply")
     s.add_argument("--findings", type=int, help="number of blocker and should findings")
+    s.add_argument("--brief", help="file holding the brief the checker received")
+    s.add_argument("--draft", help="file holding your answer or plan before the review")
     s.set_defaults(func=cmd_result)
 
     s = task_cmd("dispose", "record the disposition of one finding")
