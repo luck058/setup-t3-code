@@ -11,7 +11,9 @@ You run a coding task from request to a committed local branch. An
 independent checker (cross-check's checker) reviews you at fixed gates.
 Every check-in goes through the `cross-check` skill: load it now and follow
 its steps, defaults, dispute rule and unavailable-checker rule for each call.
-This skill only says which calls to make and when.
+This skill only says which calls to make and when. Cross-check's report
+(its step 8) waits for the handback: after each check-in, log it and carry
+on.
 
 ```text
 request → size call → [small: implement → commit → ready for you]
@@ -147,13 +149,13 @@ any rebuttal in one focused reconsideration call.
 
 Commit on the local branch. Do not push or open a PR unless the owner asks.
 
-End with "ready for you":
+End with "ready for you", in `cross-check`'s report format (its step 8):
 
-- the branch, its base, and a summary of the change,
+- `⚠️ Review missing: ...` first, if a review could not run,
+- the branch, its base, and the change explained in full as it now stands,
+  with every review fix folded in,
 - the checks you ran and their results,
-- the check-ins: each call's mode and outcome, every finding with its
-  disposition, and anything unresolved (`record summary --task <slug>`),
-- `⚠️ Review missing: ...` first, if a review could not run.
+- one Review section covering every check-in.
 
 If the owner asks for a PR, its description gets a short check-in summary
 (modes run, finding counts by outcome, anything unresolved or missing) and

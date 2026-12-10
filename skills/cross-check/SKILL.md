@@ -69,7 +69,11 @@ AGENTS.md override these.
    that requires it pending.
 3. **Write the brief** from the mode's template. Fill every placeholder. Keep
    your opinions, preferences and confidence out of it, and avoid words like
-   "confirm", "obviously" or "we already established".
+   "confirm", "obviously" or "we already established". Save it in the task
+   directory that `record start` printed, never in the checkout: the script
+   flags new files there as checker edits, and a blind checker can read
+   them. If you already have an answer or plan, save it there too, as it
+   stands, as the draft.
 4. **Dispatch.** In T3 Code, call `orchestrator_capabilities`, then
    `delegate_task` with an explicit `target` (`providerInstanceId`, `model`
    and the effort option). Never send a provider-only target, because T3 then
@@ -91,18 +95,23 @@ AGENTS.md override these.
    reviewed plan and committing a reviewed diff. Do not edit the checkout
    while a review runs. An Agent call that returns the reply has arrived;
    otherwise end your turn and completion wakes you. Do not poll.
+   Before ending your turn, tell the owner in one line what is being
+   checked. Do not give your answer, plan or reasoning yet: the owner reads
+   one answer, after the review.
    If the checker cannot answer, follow Unavailable checker: a plan review
    still blocks; other gates open with a flag.
 6. **Take the result.** Save the reply and check the checkout:
 
    ```bash
    record result --task <slug> --call <id> --status ok --report <file> \
-     --findings <number of blocker and should findings>
+     --findings <number of blocker and should findings> \
+     --brief <file> [--draft <file>]
    record result --task <slug> --call <id> --status failed
    ```
 
-   The script compares HEAD, the working-tree diff and untracked files with
-   their state at dispatch. If
+   `result` stores the reply, brief and draft under the task's `reports/`,
+   so the pre-review version stays viewable. The script compares HEAD, the
+   working-tree diff and untracked files with their state at dispatch. If
    the checker changed the checkout, revert its changes and tell the owner.
 7. **Disposition every finding** with evidence, then log it:
 
@@ -125,9 +134,18 @@ AGENTS.md override these.
 
    Check each finding yourself: the checker over-reports.
    Never agree just to end the loop, and never drop a finding silently.
-8. **Report.** Give the owner the checker's model and effort, each finding
-   with its outcome, anything unresolved, and the call count
-   (`record summary --task <slug>`). Keep the raw report: `result` stored it.
+8. **Report.** Write the full answer or explanation again, as it stands
+   now, with every fixed or accepted finding folded in. It must stand alone:
+   the owner should not need an earlier message or the checker's reply to
+   follow it. Do not narrate the review in it. End with a **Review** section:
+   - the checker's model and effort;
+   - each call's ID, mode and status (ok, failed or missing);
+   - each finding's ID, severity and outcome, with one line on what it
+     changed or why it was rejected;
+   - for a blind call, which of its ideas you took and which you dropped;
+   - anything unresolved, with both sides in 2-3 lines each;
+   - the call count (`record summary --task <slug>`) and the task's
+     `reports/` directory.
 
 ## Disputes
 
