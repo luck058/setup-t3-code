@@ -301,14 +301,19 @@ def cmd_stats(args):
         mode = calls.get((task, cid), {}).get("mode")
         if not mode:
             continue
-        unsettled = r["outcome"] == "rebutted" and r["severity"] != "nit" \
-            and not r.get("settled_by")
+        # `findings` counts only blocker and should, so nits stay out of the outcomes.
+        if r["severity"] == "nit":
+            per[mode]["nits"] += 1
+            continue
+        unsettled = r["outcome"] == "rebutted" and not r.get("settled_by")
         per[mode]["disputed" if unsettled else r["outcome"]] += 1
-    cols = ["calls", "ok", "failed", "findings", *OUTCOMES, "disputed"]
+    cols = ["calls", "ok", "failed", "findings", "fixed", "rebutted", "accepted",
+            "disputed", "nits"]
     print("mode     " + " ".join(f"{c:>9}" for c in cols))
     for mode in MODES:
         print(f"{mode:<9}" + " ".join(f"{per[mode][c]:>9}" for c in cols))
-    print("Real findings = fixed + accepted. False alarms = rebutted (settled). "
+    print("Outcomes cover blocker and should findings; nits = nits disposed. "
+          "Real findings = fixed + accepted. False alarms = rebutted (settled). "
           "Disputed = rebutted, not yet settled.")
 
 

@@ -178,7 +178,8 @@ None of these is approval.
 ## Measuring value
 
 `record stats` shows calls, findings and outcomes per mode across all tasks.
-It uses each finding's latest outcome. `fixed` and `accepted` count as real
+It uses each finding's latest outcome. Outcomes count blocker and should
+findings only; nits show only as a count. `fixed` and `accepted` count as real
 findings, settled rebuttals as false alarms, and unsettled ones as disputed.
 A mode that keeps producing false alarms or nothing at all should be retired.
 
