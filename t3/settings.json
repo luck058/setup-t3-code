@@ -1,0 +1,28 @@
+{
+  "defaultRuntimeMode": "auto",
+  "fallbackModelSelection": {
+    "instanceId": "claudeAgent",
+    "model": "claude-sonnet-5-5",
+    "options": [
+      {
+        "id": "effort",
+        "value": "medium"
+      }
+    ]
+  },
+  "textGenerationModelSelection": {
+    "instanceId": "claudeAgent",
+    "model": "claude-haiku-5-5"
+  },
+  "pullRequestMergeMethod": "squash",
+  "defaultAutoPull": true,
+  "idleCompaction": "onReturn",
+  "snoozeLimitedThreads": true,
+  "autoResumeLimitedThreads": true,
+  "sidebarAutoSettleOnMerge": false,
+  "sidebarAutoSettleAfterDays": null,
+  "removeAgentCreditsOnMerge": true,
+  "storageCleanup": {
+    "worktreeSettledAfterDays": 3
+  }
+}
