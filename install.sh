@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Link this repo's skills and global instructions into each agent's config.
+# Link this repo's skills and global instructions into each agent's config,
+# and merge its T3 Code settings into T3 Code's.
 #
 #   ./install.sh                  link for the remembered profile (personal if none)
 #   ./install.sh --profile work   choose a profile and remember it
@@ -16,9 +17,12 @@
 #             defaults/work.md as <claude>/rules/setup-t3-code-work.md and
 #             agents/cross-check-reviewer.md in <claude>/agents/.
 #
+# Both profiles also merge t3/settings.json, then t3/settings.<profile>.json if
+# it exists, into ${T3CODE_HOME:-~/.t3}/userdata/settings.json (needs jq).
+#
 # The profile is remembered in ${XDG_CONFIG_HOME:-~/.config}/setup-t3-code/profile.
 # A link is ours only when it has its expected name and points at its file
-# here. Ours but not wanted by the profile is removed; a real file or any other
+# here. Ours but not wanted by the profile is removed; any other real file or
 # link is never touched. Re-running is safe.
 set -euo pipefail
 
@@ -39,7 +43,7 @@ while (( $# )); do
     --profile) [[ $# -ge 2 ]] || { echo "--profile needs a value" >&2; exit 2; }
                profile=$2; chosen=1; shift ;;
     --profile=*) profile=${1#--profile=}; chosen=1 ;;
-    -h|--help) sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,26p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "unknown option: $1 (see --help)" >&2; exit 2 ;;
   esac
   shift
@@ -214,6 +218,48 @@ done
 for name in ${agents[@]+"${agents[@]}"}; do
   ensure_link "$repo/agents/$name.md" "$claude/agents/$name.md" "a real file is in the way; move it first"
 done
+
+# T3 Code settings: merge, not link, because the app rewrites its own file.
+# Repo values win and every other key is kept. One way only: a change made in
+# the T3 Code UI does not come back here. Uninstall leaves the file alone.
+t3_settings="${T3CODE_HOME:-$HOME/.t3}/userdata/settings.json"
+t3_sources=("$repo/t3/settings.json")
+[[ -f $repo/t3/settings.$profile.json ]] && t3_sources+=("$repo/t3/settings.$profile.json")
+if (( ! uninstall )); then
+  echo "t3 code settings"
+  if [[ ! -d $(dirname "$t3_settings") ]]; then
+    echo "  skip   $(dirname "$t3_settings") not found; is T3 Code installed here?"
+  elif ! command -v jq >/dev/null; then
+    echo "  SKIP   $t3_settings: install jq to merge settings" >&2
+    problems=$((problems + 1))
+  else
+    current=()
+    [[ -f $t3_settings ]] && current=("$t3_settings")
+    if ! merged=$(jq -n 'reduce inputs as $x ({}; . * $x)' ${current[@]+"${current[@]}"} "${t3_sources[@]}"); then
+      echo "  SKIP   $t3_settings: not valid JSON; fix it first" >&2
+      problems=$((problems + 1))
+    else
+      # Top-level keys the merge adds or changes.
+      changed=$(jq -rn --argjson new "$merged" \
+        '([inputs][0] // {}) as $old | $new | to_entries[]
+         | select(.key as $k | ($old | has($k) | not) or $old[$k] != .value) | .key' \
+        ${current[@]+"${current[@]}"} </dev/null)
+      if [[ -z $changed ]]; then
+        echo "  ok     $t3_settings"
+      else
+        while read -r key; do echo "  set    $key"; done <<<"$changed"
+        if (( dry )); then
+          echo "  would: write $t3_settings"
+        else
+          # Write a temp file and rename it, so T3 Code never reads a half-written file.
+          printf '%s\n' "$merged" > "$t3_settings.tmp"
+          [[ -f $t3_settings ]] && chmod --reference="$t3_settings" "$t3_settings.tmp"
+          mv -f "$t3_settings.tmp" "$t3_settings"
+        fi
+      fi
+    fi
+  fi
+fi
 
 if (( uninstall && ! dry )); then rm -f "$profile_file"; fi
 
