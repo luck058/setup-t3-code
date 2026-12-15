@@ -14,8 +14,11 @@
 #             defaults/AGENTS.md becomes <claude>/CLAUDE.md and
 #             ${CODEX_HOME:-~/.codex}/AGENTS.md.
 #   work      Claude Code only. Same Claude links without discover, plus
-#             defaults/work.md as <claude>/rules/setup-t3-code-work.md and
-#             agents/cross-check-reviewer.md in <claude>/agents/.
+#             defaults/work.md as <claude>/rules/setup-t3-code-work.md,
+#             agents/cross-check-reviewer.md in <claude>/agents/, and
+#             credit-guard: the plugin at credit-guard/VERSION (installed with
+#             the claude CLI, needs jq) and ~/.local/bin/claude-guarded, set as
+#             the binary of T3 Code's Claude provider.
 #
 # Both profiles also merge t3/settings.json, then t3/settings.<profile>.json if
 # it exists, into ${T3CODE_HOME:-~/.t3}/userdata/settings.json (needs jq).
@@ -59,6 +62,7 @@ case $profile in
     global_files=("$claude/CLAUDE.md" "$codex_global")
     want_rule=0
     agents=()
+    want_guard=0
     ;;
   work)
     skill_targets=("$claude/skills")
@@ -66,15 +70,21 @@ case $profile in
     global_files=("$claude/CLAUDE.md")
     want_rule=1
     agents=(cross-check-reviewer)
+    want_guard=1
     ;;
   *) echo "unknown profile: $profile (personal or work)" >&2; exit 2 ;;
 esac
 rule_src="$repo/defaults/work.md"
 rule_link="$claude/rules/setup-t3-code-work.md"
-(( uninstall )) && skill_targets=() global_files=() want_rule=0 agents=()
+guard_src="$repo/credit-guard/claude-guarded"
+guard_link="$HOME/.local/bin/claude-guarded"
+guard_binary="~/.local/bin/claude-guarded"   # as T3 Code's settings hold it
+t3_settings="${T3CODE_HOME:-$HOME/.t3}/userdata/settings.json"
+(( uninstall )) && skill_targets=() global_files=() want_rule=0 agents=() want_guard=0
 
 problems=0
 run() { if (( dry )); then echo "  would: $*"; else "$@"; fi; }
+run_quiet() { if (( dry )); then echo "  would: $*"; else "$@" >/dev/null; fi; }
 in_list() { local x=$1; shift; for y in "$@"; do [[ $x == "$y" ]] && return 0; done; return 1; }
 
 # Link one file: ok if already ours, else create, or report what is in the way.
@@ -108,6 +118,64 @@ drop_link() {
     echo "  remove $link"
     run rm "$link"
   fi
+}
+
+# Install the credit-guard plugin at credit-guard/VERSION from a pinned marketplace
+# ref. An install from another source or at another version is reported, never
+# changed, and fails the call.
+install_credit_guard() {
+  local version source known installed
+  version=$(<"$repo/credit-guard/VERSION")
+  source="https://github.com/trungjason/claude-credit-guard.git#v$version"
+  if ! command -v claude >/dev/null || ! command -v jq >/dev/null; then
+    echo "  SKIP   credit-guard plugin: needs claude and jq" >&2
+    problems=$((problems + 1)); return 1
+  fi
+  if [[ -d $claude/claude-credit-guard ]]; then
+    echo "  SKIP   credit-guard plugin: a manual install is in $claude/claude-credit-guard; remove it first (node install.js --uninstall in its checkout)" >&2
+    problems=$((problems + 1)); return 1
+  fi
+  known=$(jq -r '.trungjason.source // empty | "\(.url // .repo // "")#\(.ref // "")"' "$claude/plugins/known_marketplaces.json" 2>/dev/null || true)
+  if [[ -z $known ]]; then
+    echo "  add    marketplace trungjason ($source)"
+    if ! run_quiet claude plugin marketplace add "$source"; then
+      echo "  SKIP   credit-guard plugin: adding marketplace trungjason failed" >&2
+      problems=$((problems + 1)); return 1
+    fi
+  elif [[ $known != "$source" ]]; then
+    echo "  SKIP   credit-guard plugin: marketplace trungjason is $known, not $source; run: claude plugin marketplace remove trungjason" >&2
+    problems=$((problems + 1)); return 1
+  fi
+  installed=$(jq -r '.plugins["credit-guard@trungjason"][]? | select(.scope == "user") | .version' "$claude/plugins/installed_plugins.json" 2>/dev/null || true)
+  if [[ -z $installed ]]; then
+    echo "  install credit-guard@trungjason $version"
+    if ! run_quiet claude plugin install credit-guard@trungjason; then
+      echo "  SKIP   credit-guard plugin: claude plugin install failed" >&2
+      problems=$((problems + 1)); return 1
+    fi
+  elif [[ $installed != "$version" ]]; then
+    echo "  SKIP   credit-guard plugin: $installed is installed, this repo pins $version" >&2
+    problems=$((problems + 1)); return 1
+  else
+    echo "  ok     credit-guard@trungjason $version"
+  fi
+}
+
+# T3 Code's Claude provider runs this repo's launcher, saved as ~/... or expanded.
+# Without jq, any mention of the launcher counts.
+t3_runs_guard() {
+  [[ -f $t3_settings ]] || return 1
+  if ! command -v jq >/dev/null; then grep -q claude-guarded "$t3_settings"; return; fi
+  local v; v=$(jq -r '.providerInstances.claudeAgent.config.binaryPath // empty' "$t3_settings" 2>/dev/null) || return 1
+  [[ $v == "$guard_binary" || $v == "$guard_link" ]]
+}
+
+# Apply one jq filter to T3 Code's settings, through a temp file and a rename.
+edit_t3() {
+  if (( dry )); then echo "  would: write $t3_settings"; return; fi
+  jq "$1" "$t3_settings" > "$t3_settings.tmp"
+  chmod --reference="$t3_settings" "$t3_settings.tmp"
+  mv -f "$t3_settings.tmp" "$t3_settings"
 }
 
 # Write through a temp file and rename, so a link at the profile path is replaced, not followed.
@@ -219,10 +287,37 @@ for name in ${agents[@]+"${agents[@]}"}; do
   ensure_link "$repo/agents/$name.md" "$claude/agents/$name.md" "a real file is in the way; move it first"
 done
 
+# credit-guard: the plugin, the launcher, and T3 Code's Claude provider running it.
+# The provider is pointed at the launcher (after the settings merge below) only once
+# both are in place, and back at plain claude before the launcher goes.
+guard_ready=0
+if (( want_guard )); then
+  section
+  ensure_link "$guard_src" "$guard_link" "a real file is in the way; move it first"
+  if install_credit_guard && { (( dry )) || [[ $(readlink "$guard_link" 2>/dev/null) == "$guard_src" ]]; }; then
+    guard_ready=1
+  fi
+else
+  keep=0
+  if t3_runs_guard; then
+    section
+    if command -v jq >/dev/null; then
+      echo "  unset  T3 Code's Claude provider binary (the launcher)"
+      edit_t3 'del(.providerInstances.claudeAgent.config.binaryPath)'
+    else
+      echo "  SKIP   $guard_link: T3 Code still runs it; install jq and re-run to switch T3 Code back first" >&2
+      problems=$((problems + 1)); keep=1
+    fi
+  fi
+  if (( ! keep )) && [[ -L $guard_link && $(readlink "$guard_link") == "$guard_src" ]]; then
+    section; drop_link "$guard_src" "$guard_link"
+  fi
+fi
+
 # T3 Code settings: merge, not link, because the app rewrites its own file.
 # Repo values win and every other key is kept. One way only: a change made in
-# the T3 Code UI does not come back here. Uninstall leaves the file alone.
-t3_settings="${T3CODE_HOME:-$HOME/.t3}/userdata/settings.json"
+# the T3 Code UI does not come back here. Uninstall leaves the file alone, apart
+# from the credit-guard launcher path above.
 t3_sources=("$repo/t3/settings.json")
 [[ -f $repo/t3/settings.$profile.json ]] && t3_sources+=("$repo/t3/settings.$profile.json")
 if (( ! uninstall )); then
@@ -258,6 +353,18 @@ if (( ! uninstall )); then
         fi
       fi
     fi
+  fi
+fi
+
+# The merge above creates the settings file if T3 Code has not yet.
+if (( guard_ready )) && [[ -d $(dirname "$t3_settings") ]]; then
+  if t3_runs_guard; then
+    echo "  ok     T3 Code runs $guard_binary"
+  elif [[ -f $t3_settings ]]; then
+    echo "  set    T3 Code's Claude provider to $guard_binary"
+    edit_t3 '.providerInstances.claudeAgent.driver //= "claudeAgent" | .providerInstances.claudeAgent.config.binaryPath = "'"$guard_binary"'"'
+  elif (( dry )); then
+    echo "  would: set T3 Code's Claude provider to $guard_binary"
   fi
 fi
 

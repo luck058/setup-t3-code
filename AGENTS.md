@@ -23,5 +23,6 @@ the exception: the app rewrites its own file, so `install.sh` merges
 `t3/settings.json` (and `t3/settings.<profile>.json` if present) into it. Put only
 portable preferences there, never machine IDs or UI state. Global instructions
 for both agents live in `defaults/AGENTS.md`; work-only additions live in
-`defaults/work.md`, and subagent definitions in `agents/`. A change must keep
-the personal profile working unchanged.
+`defaults/work.md`, subagent definitions in `agents/`, and the work profile's
+credit-guard launcher and proxy in `credit-guard/` (see README). A change must
+keep the personal profile working unchanged.
