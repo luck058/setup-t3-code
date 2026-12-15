@@ -141,9 +141,9 @@ AGENTS.md override these.
    the owner should not need an earlier message or the checker's reply to
    follow it. Do not narrate the review in it. End with a **Review** section:
    - the checker's model and effort;
-   - each call's ID, mode and status (ok, failed or missing);
-   - each finding's ID, severity and outcome, with one line on what it
-     changed or why it was rejected;
+   - each call's subject, mode and status (ok, failed or missing);
+   - each finding's issue in plain words, its severity and outcome, with
+     one line on what it changed or why it was rejected;
    - for a blind call, which of its ideas you took and which you dropped;
    - anything unresolved, with both sides in 2-3 lines each;
    - the call count (`record summary --task <slug>`) and the task's

@@ -3,6 +3,7 @@
 These apply in every project. A project's own AGENTS.md or CLAUDE.md adds to them.
 
 - When listing changes or proposals, number them.
+- Make every message to the user (progress update, decision request or final reply) understandable on its own. Name each issue in plain words, and when asking for a decision, say what the choices are and what each affects. Use an internal label (a finding or call ID, a ticket number) only with its meaning in the same message.
 - After any change, check what else must change with it (documentation, code comments, tests).
 - Match the project's conventions and reuse existing code before adding new code. Before calling work done, reread your diff in context: remove code it made obsolete, keep names and control flow plain, comment only the non-obvious why, and check that each changed test would fail without the change. Keep cleanup within the task; propose wider refactors with their benefit.
 - Keep what you add to documentation concise and clear: only what the reader needs to act or understand, said once, in its one home. When adding, cut what has stopped earning its place.
