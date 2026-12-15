@@ -1,0 +1,115 @@
+#!/usr/bin/env node
+'use strict';
+// Runs Claude Code behind the credit-guard proxy (proxy.js), for T3 Code's Claude provider.
+// A guard stop then reaches T3 Code as a usage limit with a reset time, and T3 Code resumes
+// the thread itself. Writes nothing to stdout: T3 Code talks to Claude over it.
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { spawn } = require('child_process');
+const { findGuard, verdict } = require('./verdict.js');
+const { startProxy } = require('./proxy.js');
+
+const SELF = fs.realpathSync(__filename);
+const PINNED = fs.readFileSync(path.join(__dirname, 'VERSION'), 'utf8').trim();
+
+const note = (msg) => process.stderr.write(`claude-guarded: ${msg}\n`);
+
+function isExecutable(file) {
+  try { fs.accessSync(file, fs.constants.X_OK); return fs.statSync(file).isFile(); } catch { return false; }
+}
+
+// The real Claude Code: $CLAUDE_GUARDED_REAL, else the first `claude` on PATH that isn't this
+// launcher, else the native installer's location.
+function findClaude(env) {
+  if (env.CLAUDE_GUARDED_REAL) return env.CLAUDE_GUARDED_REAL;
+  const dirs = (env.PATH || '').split(path.delimiter).filter(Boolean);
+  const candidates = [...dirs.map((d) => path.join(d, 'claude')), path.join(os.homedir(), '.local', 'bin', 'claude')];
+  for (const c of candidates) {
+    if (!isExecutable(c)) continue;
+    try { if (fs.realpathSync(c) === SELF) continue; } catch { continue; }
+    return c;
+  }
+  return null;
+}
+
+function readJson(file) {
+  try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return null; }
+}
+
+// An outbound proxy for Claude's API traffic, which proxy.js does not use.
+const PROXY_VARS = ['HTTPS_PROXY', 'https_proxy', 'HTTP_PROXY', 'http_proxy'];
+
+// Why the proxy can't be used for this launch, or null. A base URL from Claude's settings
+// would win over ours and bypass the proxy; another guard version may record stops
+// differently from the one the proxy was tested with.
+function fallbackReason(env, cwd, guard) {
+  if (!guard) return 'credit-guard plugin not installed';
+  if (env.USAGE_GUARD_OFF === '1') return 'USAGE_GUARD_OFF=1 is set';
+  if (guard.version !== PINNED) return `credit-guard ${guard.version} is installed, not ${PINNED}`;
+  const proxyVar = PROXY_VARS.find((k) => env[k]);
+  if (proxyVar) return `${proxyVar} is set`;
+  const configDir = env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude');
+  const files = [
+    '/etc/claude-code/managed-settings.json',
+    path.join(configDir, 'settings.json'),
+    path.join(cwd, '.claude', 'settings.json'),
+    path.join(cwd, '.claude', 'settings.local.json'),
+  ];
+  for (const f of files) {
+    const s = readJson(f);
+    if (!s) continue;
+    for (const k of ['ANTHROPIC_BASE_URL', ...PROXY_VARS]) {
+      if (s.env && s.env[k]) return `${f} sets ${k}`;
+    }
+  }
+  return null;
+}
+
+function run(file, args, env, onExit) {
+  const child = spawn(file, args, { stdio: 'inherit', env });
+  for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sig, () => child.kill(sig));
+  child.on('error', (e) => { note(`can't run ${file}: ${e.message}`); onExit(127, null); });
+  child.on('exit', (code, signal) => onExit(code, signal));
+}
+
+function exitLike(code, signal) {
+  if (signal) {
+    process.removeAllListeners(signal);
+    process.kill(process.pid, signal);
+    return;
+  }
+  process.exit(code === null ? 1 : code);
+}
+
+async function main() {
+  const env = process.env;
+  const args = process.argv.slice(2);
+  const real = findClaude(env);
+  if (!real) { note('no claude executable found; set CLAUDE_GUARDED_REAL'); process.exit(127); }
+  const cwd = process.cwd();
+  const guard = findGuard(env);
+  const reason = fallbackReason(env, cwd, guard);
+  if (reason) {
+    note(`running claude without the proxy (${reason})`);
+    return run(real, args, env, exitLike);
+  }
+  let proxy;
+  try {
+    proxy = await startProxy({
+      upstream: env.ANTHROPIC_BASE_URL || 'https://api.anthropic.com',
+      check: (sessionId) => verdict(guard, { sessionId, cwd, env }),
+    });
+  } catch (e) {
+    note(`running claude without the proxy (proxy failed to start: ${e.message})`);
+    return run(real, args, env, exitLike);
+  }
+  const childEnv = { ...env, ANTHROPIC_BASE_URL: `http://127.0.0.1:${proxy.port}`, USAGE_GUARD_OFF: '1' };
+  run(real, args, childEnv, (code, signal) => proxy.close().then(() => exitLike(code, signal)));
+}
+
+if (require.main === module) {
+  main().catch((e) => { note(e.message); process.exit(1); });
+}
+
+module.exports = { fallbackReason };
