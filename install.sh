@@ -17,7 +17,8 @@
 #             defaults/work.md as <claude>/rules/setup-t3-code-work.md,
 #             agents/cross-check-reviewer.md in <claude>/agents/, and
 #             credit-guard: the plugin at credit-guard/VERSION (installed with
-#             the claude CLI, needs jq) and ~/.local/bin/claude-guarded, set as
+#             the claude CLI, needs jq), its limits merged from
+#             credit-guard/config.json, and ~/.local/bin/claude-guarded, set as
 #             the binary of T3 Code's Claude provider.
 #
 # Both profiles also merge t3/settings.json, then t3/settings.<profile>.json if
@@ -80,6 +81,7 @@ guard_src="$repo/credit-guard/claude-guarded"
 guard_link="$HOME/.local/bin/claude-guarded"
 guard_binary="~/.local/bin/claude-guarded"   # as T3 Code's settings hold it
 t3_settings="${T3CODE_HOME:-$HOME/.t3}/userdata/settings.json"
+guard_config="$claude/plugins/data/credit-guard-trungjason/config.json"
 (( uninstall )) && skill_targets=() global_files=() want_rule=0 agents=() want_guard=0
 
 problems=0
@@ -143,7 +145,7 @@ install_credit_guard() {
       problems=$((problems + 1)); return 1
     fi
   elif [[ $known != "$source" ]]; then
-    echo "  SKIP   credit-guard plugin: marketplace trungjason is $known, not $source; note your limits (/credit-guard:limits), then run: claude plugin marketplace remove trungjason (this deletes them)" >&2
+    echo "  SKIP   credit-guard plugin: marketplace trungjason is $known, not $source; put lasting limits in credit-guard/config.json, then run: claude plugin marketplace remove trungjason (this deletes them)" >&2
     problems=$((problems + 1)); return 1
   fi
   installed=$(jq -r '.plugins["credit-guard@trungjason"][]? | select(.scope == "user") | .version' "$claude/plugins/installed_plugins.json" 2>/dev/null || true)
@@ -176,6 +178,29 @@ edit_t3() {
   jq "$1" "$t3_settings" > "$t3_settings.tmp"
   chmod --reference="$t3_settings" "$t3_settings.tmp"
   mv -f "$t3_settings.tmp" "$t3_settings"
+}
+
+# Merge JSON files into <file>, which an app also rewrites: later files win, every
+# other key is kept, and the file is replaced by a rename, never half-written.
+# Prints each top-level key that changes. Needs jq.
+merge_json() {
+  local file=$1 merged changed current=(); shift
+  [[ -f $file ]] && current=("$file")
+  if ! merged=$(jq -n 'reduce inputs as $x ({}; . * $x)' ${current[@]+"${current[@]}"} "$@"); then
+    echo "  SKIP   $file: not valid JSON; fix it first" >&2
+    problems=$((problems + 1)); return
+  fi
+  changed=$(jq -rn --argjson new "$merged" \
+    '([inputs][0] // {}) as $old | $new | to_entries[]
+     | select(.key as $k | ($old | has($k) | not) or $old[$k] != .value) | .key' \
+    ${current[@]+"${current[@]}"} </dev/null)
+  if [[ -z $changed ]]; then echo "  ok     $file"; return; fi
+  while read -r key; do echo "  set    $key"; done <<<"$changed"
+  if (( dry )); then echo "  would: write $file"; return; fi
+  mkdir -p "$(dirname "$file")"
+  printf '%s\n' "$merged" > "$file.tmp"
+  [[ -f $file ]] && chmod --reference="$file" "$file.tmp"
+  mv -f "$file.tmp" "$file"
 }
 
 # Write through a temp file and rename, so a link at the profile path is replaced, not followed.
@@ -294,8 +319,10 @@ guard_ready=0
 if (( want_guard )); then
   section
   ensure_link "$guard_src" "$guard_link" "a real file is in the way; move it first"
-  if install_credit_guard && { (( dry )) || [[ $(readlink "$guard_link" 2>/dev/null) == "$guard_src" ]]; }; then
-    guard_ready=1
+  if install_credit_guard; then
+    # The plugin rewrites its config when a limit changes; this repo's limits win.
+    merge_json "$guard_config" "$repo/credit-guard/config.json"
+    if (( dry )) || [[ $(readlink "$guard_link" 2>/dev/null) == "$guard_src" ]]; then guard_ready=1; fi
   fi
 else
   keep=0
@@ -328,31 +355,7 @@ if (( ! uninstall )); then
     echo "  SKIP   $t3_settings: install jq to merge settings" >&2
     problems=$((problems + 1))
   else
-    current=()
-    [[ -f $t3_settings ]] && current=("$t3_settings")
-    if ! merged=$(jq -n 'reduce inputs as $x ({}; . * $x)' ${current[@]+"${current[@]}"} "${t3_sources[@]}"); then
-      echo "  SKIP   $t3_settings: not valid JSON; fix it first" >&2
-      problems=$((problems + 1))
-    else
-      # Top-level keys the merge adds or changes.
-      changed=$(jq -rn --argjson new "$merged" \
-        '([inputs][0] // {}) as $old | $new | to_entries[]
-         | select(.key as $k | ($old | has($k) | not) or $old[$k] != .value) | .key' \
-        ${current[@]+"${current[@]}"} </dev/null)
-      if [[ -z $changed ]]; then
-        echo "  ok     $t3_settings"
-      else
-        while read -r key; do echo "  set    $key"; done <<<"$changed"
-        if (( dry )); then
-          echo "  would: write $t3_settings"
-        else
-          # Write a temp file and rename it, so T3 Code never reads a half-written file.
-          printf '%s\n' "$merged" > "$t3_settings.tmp"
-          [[ -f $t3_settings ]] && chmod --reference="$t3_settings" "$t3_settings.tmp"
-          mv -f "$t3_settings.tmp" "$t3_settings"
-        fi
-      fi
-    fi
+    merge_json "$t3_settings" "${t3_sources[@]}"
   fi
 fi
 

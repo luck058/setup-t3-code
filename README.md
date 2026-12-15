@@ -57,10 +57,15 @@ after usage limits" takes over. The plugin's hooks still answer
   version than `credit-guard/VERSION`, when Claude settings set
   `ANTHROPIC_BASE_URL`, or when an outbound proxy (`HTTPS_PROXY`, `HTTP_PROXY`)
   is set, which the proxy doesn't use. The reason goes to stderr.
-- Moving from a direct install: note your limits (`/credit-guard:limits`),
-  remove the old marketplace or manual install, re-run `./install.sh`, then set
-  your limits again: removing the marketplace deletes them. The installer
-  reports, and doesn't change, an install it didn't make.
+- Limits set everywhere live in `credit-guard/config.json` (the plugin's
+  `config.json` format) and are merged into the plugin's config on each install.
+  Like T3 Code settings, repo values win and a limit set with `/credit-guard:limit`
+  doesn't come back here: put lasting limits in the file.
+- Moving from a direct install: copy any limits missing from
+  `credit-guard/config.json` into it (`/credit-guard:limits` lists them), remove
+  the old marketplace or manual install (this deletes its limits), and re-run
+  `./install.sh`. The installer reports, and doesn't change, an install it
+  didn't make.
 - The installer points T3 Code at the launcher only when the pinned plugin is
   installed. Leaving the work profile, or `--uninstall`, points T3 Code back at
   plain `claude` and removes the launcher. The plugin stays installed.
