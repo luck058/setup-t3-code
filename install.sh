@@ -135,7 +135,7 @@ install_credit_guard() {
     echo "  SKIP   credit-guard plugin: a manual install is in $claude/claude-credit-guard; remove it first (node install.js --uninstall in its checkout)" >&2
     problems=$((problems + 1)); return 1
   fi
-  known=$(jq -r '.trungjason.source // empty | "\(.url // .repo // "")#\(.ref // "")"' "$claude/plugins/known_marketplaces.json" 2>/dev/null || true)
+  known=$(jq -r '.trungjason.source // empty | (.url // .repo // .path // .source) + (if .ref then "#\(.ref)" else "" end)' "$claude/plugins/known_marketplaces.json" 2>/dev/null || true)
   if [[ -z $known ]]; then
     echo "  add    marketplace trungjason ($source)"
     if ! run_quiet claude plugin marketplace add "$source"; then
@@ -143,7 +143,7 @@ install_credit_guard() {
       problems=$((problems + 1)); return 1
     fi
   elif [[ $known != "$source" ]]; then
-    echo "  SKIP   credit-guard plugin: marketplace trungjason is $known, not $source; run: claude plugin marketplace remove trungjason" >&2
+    echo "  SKIP   credit-guard plugin: marketplace trungjason is $known, not $source; note your limits (/credit-guard:limits), then run: claude plugin marketplace remove trungjason (this deletes them)" >&2
     problems=$((problems + 1)); return 1
   fi
   installed=$(jq -r '.plugins["credit-guard@trungjason"][]? | select(.scope == "user") | .version' "$claude/plugins/installed_plugins.json" 2>/dev/null || true)
