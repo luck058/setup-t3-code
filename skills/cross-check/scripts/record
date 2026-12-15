@@ -55,8 +55,12 @@ def git_bytes(*args: str) -> bytes:
 
 
 def repo_name() -> str:
-    top = git("rev-parse", "--show-toplevel").strip()
-    return Path(top).name if top else "no-repo"
+    # The first entry is the main checkout, so a task run in a linked
+    # worktree is keyed by its repo's name, not the worktree folder's.
+    first = git("worktree", "list", "--porcelain").partition("\n")[0]
+    if first.startswith("worktree "):
+        return Path(first.removeprefix("worktree ")).name
+    return "no-repo"
 
 
 def checkout_state() -> dict:

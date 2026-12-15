@@ -1,14 +1,15 @@
 ---
 name: lead
-description: Opt-in pipeline for coding work with cross-model check-ins at fixed gates. You lead; cross-check's checker reviews your thinking before the plan, the plan before you implement it, and the diff before you commit. Ends at a committed local branch, "ready for you". Run only when the user invokes it.
+description: Opt-in pipeline for the owner's goals, from one code change to a programme of study and change tasks across repos, with cross-model check-ins at fixed gates. You lead; cross-check's checker reviews your thinking before the plan, the plan before you act on it, and the diff or study result before you commit or publish it. Changes end at a committed local branch, "ready for you". Run only when the user invokes it.
 disable-model-invocation: true
-argument-hint: "<the coding task>"
+argument-hint: "<the goal or coding task>"
 ---
 
 # Lead
 
-You run a coding task from request to a committed local branch. An
-independent checker (cross-check's checker) reviews you at fixed gates.
+You run a coding task from request to a committed local branch, or a larger
+goal as a programme of such tasks and studies. An independent checker
+(cross-check's checker) reviews you at fixed gates.
 Every check-in goes through the `cross-check` skill: load it now and follow
 its steps, defaults, dispute rule and unavailable-checker rule for each call.
 This skill only says which calls to make and when. Cross-check's report
@@ -23,6 +24,23 @@ request → size call → [small: implement → commit → ready for you]
 
 A typical non-small run makes 3 checker calls. The soft cap of 5 per task
 (enforced by `record`) leaves room for a reconsideration or a second round.
+
+**Personal data never goes in a brief**, even where a brief asks for text
+verbatim (the request, sources, git output): replace the owner's private
+conversations, transcripts, and contact or account details with
+`[personal detail removed]`. The owner's own words about the work are fine.
+
+## 0. Fit check
+
+- A question (advice, an explanation, a yes or no): answer it directly, say
+  in one line that lead wasn't needed, and register nothing.
+- One code change: steps 1-8, in this thread.
+- A goal that needs an investigation, a trial or more than one change: run
+  it as a programme ("Programmes" below).
+- A first message `task <slug> of <programme.md>`: you are a task thread.
+  Run that entry with its slug, taking its request as the owner's: a change
+  through steps 1-8, a study through `study.md` (next to this file). Only
+  the programme thread writes `programme.md`.
 
 ## 1. Intake
 
@@ -39,6 +57,12 @@ A typical non-small run makes 3 checker calls. The soft cap of 5 per task
   ```bash
   record start --task <slug> --title "<one line>"
   ```
+
+- Keep `state.md` in the task directory and update it at every step: step,
+  branch, base commit, pending checker call, open findings, `status`
+  (running, needs owner, blocked, done), `result` and `notified` (yes, no).
+  Write a checker call's id there before you dispatch it, and dispatch with
+  `clientRequestId` `<slug>-<call>`.
 
 ## 2. Size call
 
@@ -148,6 +172,7 @@ any rebuttal in one focused reconsideration call.
 ## 8. Commit and hand back
 
 Commit on the local branch. Do not push or open a PR unless the owner asks.
+Push only the task's branch, never the default branch.
 
 End with "ready for you", in `cross-check`'s report format (its step 8):
 
@@ -160,3 +185,59 @@ End with "ready for you", in `cross-check`'s report format (its step 8):
 If the owner asks for a PR, its description gets a short check-in summary
 (modes run, finding counts by outcome, anything unresolved or missing) and
 no scores.
+
+A programme task then saves that hand-back as `handback.md` in its task
+directory and sets `status` and `result` in `state.md`, with `notified: no`.
+A task in its own thread then sends the programme thread one line (status,
+result, its link) with `t3_thread_send` and sets `notified: yes`. It does the
+same when it stops for the owner, after asking the owner in its own thread.
+
+## Resuming
+
+After a compaction, a usage-limit stop or "continue", re-read `state.md`,
+`programme.md` and `record summary --task <slug>` before acting, and tell the
+owner the current step in one line. `record summary` decides which call is
+pending, not `state.md`: the latest call with no result, a registered retry
+included. Never register it again. If `state.md` does not name it yet, it was
+never dispatched: dispatch it now. Re-dispatch a T3 call with its
+`clientRequestId`, or read its `task_status`. A pending Agent-tool call lost
+its reply: record it `--status failed`, then retry it once with `--retry-of`
+(if it was itself a retry, the review is missing). A task thread whose
+`status` has `notified: no` sends it again.
+
+## Programmes
+
+A programme is the owner's goal split into tasks, tracked from this thread.
+
+1. **Intake.** Take the goal verbatim; ask if it is unclear. Register a
+   programme slug with `record start` and keep `programme.md` in its
+   directory: the goal, the deliverable and the end-to-end acceptance check;
+   the tasks (slug, request, study or change, repo, base, depends, status,
+   link, result: `branch@sha` or the reviewed deliverable's path; a task's
+   directory is `../../<repo>/<slug>` from this one); candidates from
+   studies with their status; decisions taken and open. A change task covers
+   one repo; work that waits on the owner stays an open decision. Show the
+   split and stop for the owner to confirm it. A later `/lead` here for the
+   same goal adds tasks.
+2. **Run tasks** one at a time, in `depends` order. Whenever this thread
+   runs, first read each task's `state.md`: its `status` counts
+   even if no message came. A small task in this repo, or in none, runs here
+   through the same steps and files.
+   Launch the rest; invoking lead on a programme is the owner's request for
+   these threads. Write the slug to `programme.md`, then `t3_thread_launch`
+   into the task repo's T3 project (`t3_project_list`) with
+   `workspaceStrategy` worktree from the task's base, `clientRequestId` the
+   slug, and first message `/lead task <slug> of <programme.md>; report to
+   thread <id>` (`$lead` for a Codex model; your id is `parentThreadId` in
+   `orchestrator_capabilities`). Record the link, then end your turn: the
+   task's message wakes you, and a finished run is not a finished task. If
+   a task needs the owner, give the owner its link. Outside T3, or if launch
+   fails, give the owner one line per task to start in that repo.
+3. **After a study,** list every candidate as doing, not doing (and why), or
+   the owner's choice, and stop for the owner to pick. On the reply, record
+   the decision, add the picked tasks with their dependencies, and go on.
+4. **Accept and hand back.** Run the acceptance check on all task results
+   together, naming the commits. Hand back against the goal: done; not done
+   and why, including candidates not taken; what needs the owner, as the
+   fewest commands; what you could not test; and each task's Review section
+   from its `handback.md`, with any `⚠️ Review missing` first.
