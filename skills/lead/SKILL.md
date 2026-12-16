@@ -225,9 +225,9 @@ A programme is the owner's goal split into tasks, tracked from this thread.
    through the same steps and files.
    Start the rest; invoking lead on a programme is the owner's request for
    these threads. Write the slug to `programme.md`, then start each with the
-   first message `/lead task <slug> of <programme.md>; report to thread <id>`
-   (`$lead` for a Codex model; your id is `parentThreadId` in
-   `orchestrator_capabilities`):
+   title `sub-<slug>` and the first message `/lead task <slug> of
+   <programme.md>; report to thread <id>` (`$lead` for a Codex model; your id
+   is `parentThreadId` in `orchestrator_capabilities`):
    - **As a child of this thread** when the task's repo is this thread's T3
      project and its base is this checkout's current HEAD (a child's
      worktree is cut from that HEAD, and T3 rejects another project):
