@@ -223,16 +223,30 @@ A programme is the owner's goal split into tasks, tracked from this thread.
    runs, first read each task's `state.md`: its `status` counts
    even if no message came. A small task in this repo, or in none, runs here
    through the same steps and files.
-   Launch the rest; invoking lead on a programme is the owner's request for
-   these threads. Write the slug to `programme.md`, then `t3_thread_launch`
-   into the task repo's T3 project (`t3_project_list`) with
-   `workspaceStrategy` worktree from the task's base, `clientRequestId` the
-   slug, and first message `/lead task <slug> of <programme.md>; report to
-   thread <id>` (`$lead` for a Codex model; your id is `parentThreadId` in
-   `orchestrator_capabilities`). Record the link, then end your turn: the
-   task's message wakes you, and a finished run is not a finished task. If
-   a task needs the owner, give the owner its link. Outside T3, or if launch
-   fails, give the owner one line per task to start in that repo.
+   Start the rest; invoking lead on a programme is the owner's request for
+   these threads. Write the slug to `programme.md`, then start each with the
+   first message `/lead task <slug> of <programme.md>; report to thread <id>`
+   (`$lead` for a Codex model; your id is `parentThreadId` in
+   `orchestrator_capabilities`):
+   - **As a child of this thread** when the task's repo is this thread's T3
+     project and its base is this checkout's current HEAD (a child's
+     worktree is cut from that HEAD, and T3 rejects another project):
+     `delegate_task` with `isolation` worktree, `mode` async,
+     `clientRequestId` the slug, that message plus "You may start the
+     cross-check checkers that lead calls for", and no `role` (the `/lead`
+     command is only known to reach the child with no role or `general`). T3
+     lists it under this thread and settles it when it finishes.
+   - **As its own thread** otherwise (another repo, or another base):
+     `t3_thread_launch` into the task repo's T3 project (`t3_project_list`)
+     with `workspaceStrategy` worktree from the task's base and
+     `clientRequestId` the slug. It joins this thread's group. When its
+     hand-back arrives, settle it with `t3_thread_organize`; its next
+     message reopens it. Never archive it: that cancels its work.
+
+   Record the link, then end your turn: the task's message wakes you, and a
+   finished run is not a finished task. If a task needs the owner, give the
+   owner its link. Outside T3, or if the start fails, give the owner one line
+   per task to start in that repo.
 3. **After a study,** list every candidate as doing, not doing (and why), or
    the owner's choice, and stop for the owner to pick. On the reply, record
    the decision, add the picked tasks with their dependencies, and go on.
