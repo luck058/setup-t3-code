@@ -9,11 +9,13 @@
 #   ./install.sh --uninstall      remove the links that point into this repo
 #
 # Profiles:
-#   personal  Claude Code and Codex. Every skills/<name>/ with a SKILL.md goes
-#             to ${CLAUDE_CONFIG_DIR:-~/.claude}/skills and ~/.agents/skills;
+#   personal  Claude Code and Codex. Every skills/<name>/ with a SKILL.md except
+#             powerpoint-live goes to ${CLAUDE_CONFIG_DIR:-~/.claude}/skills and
+#             ~/.agents/skills;
 #             defaults/AGENTS.md becomes <claude>/CLAUDE.md and
 #             ${CODEX_HOME:-~/.codex}/AGENTS.md.
-#   work      Claude Code only. Same Claude links without discover, plus
+#   work      Claude Code only. Same Claude links, including powerpoint-live but without
+#             discover, plus
 #             defaults/work.md as <claude>/rules/setup-t3-code-work.md,
 #             agents/cross-check-reviewer.md in <claude>/agents/, and
 #             credit-guard: the plugin at credit-guard/VERSION (installed with
@@ -59,7 +61,7 @@ profile=${profile:-personal}
 case $profile in
   personal)
     skill_targets=("$claude/skills" "$codex_skills")
-    skip_skills=()
+    skip_skills=(powerpoint-live)
     global_files=("$claude/CLAUDE.md" "$codex_global")
     want_rule=0
     agents=()

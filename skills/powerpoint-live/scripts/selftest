@@ -1,0 +1,82 @@
+#!/usr/bin/env bash
+# Usage: selftest
+# Runs pptlive's verbs and guards on a throwaway blank deck (and a read-only copy of it) built in
+# the running PowerPoint, then closes and deletes them. No other open deck is read or changed.
+# Prints PASS/FAIL per case; exits 1 if any case fails.
+set -uo pipefail
+here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+P="$here/pptlive"
+token=pptlive-selftest-$RANDOM$RANDOM
+work=$(mktemp -d); fails=0; passes=0
+
+check() { # check <name> <condition result: 0=pass>
+  if [[ $2 -eq 0 ]]; then echo "PASS $1"; passes=$((passes+1))
+  else echo "FAIL $1"; echo "     last rc=${rc:-?} output: $(head -c 300 <<<"${out:-}" | tr '\n' ' ')"; fails=$((fails+1)); fi
+}
+teardown() {
+  local t; t=$("$here/ps-run" "$here/selftest-scratch.ps1" '{"action":"teardown"}')
+  echo "teardown: $t" | tr -d '\n '; echo
+  jq -e '.rootExists == false and .presentationsAfter == '"${before:-0}" <<<"$t" >/dev/null 2>&1
+  check "teardown leaves no selftest files and the original open-deck count" $?
+  rm -rf "$work"
+}
+trap 'teardown; echo "$passes passed, $fails failed"; exit $(( fails ? 1 : 0 ))' EXIT
+
+setup=$("$here/ps-run" "$here/selftest-scratch.ps1" "{\"action\":\"setup\",\"token\":\"$token\"}") || { echo "$setup"; echo "setup failed"; fails=1; exit 1; }
+sid=$(jq -r .slideId <<<"$setup"); box=$(jq -r .shapeId <<<"$setup"); before=$(jq -r .presentationsBefore <<<"$setup")
+two=$(jq -r .twoParagraphShapeId <<<"$setup"); empty=$(jq -r .emptyShapeId <<<"$setup")
+
+text() { "$P" read --deck "$token.pptx" --slide-id "$sid" | jq -j ".shapes[] | select(.id==$box) | .text"; }
+rep() { # rep <find> <replacement> [deck] [shape id] [extra pptlive args]; leaves output in $out, status in $rc
+  printf '%s' "$1" > "$work/f"; printf '%s' "$2" > "$work/r"
+  out=$("$P" replace --deck "${3:-$token.pptx}" --slide-id "$sid" --shape-id "${4:-$box}" --find-file "$work/f" --replace-file "$work/r" ${5:-} 2>&1); rc=$?
+}
+orig=$(text)
+[[ $orig == $'Alpha Beta Gamma Delta \xf0\x9f\x98\x80 Tail' ]]; check "setup text read back as exact UTF-8 bytes" $?
+
+out=$("$P" list --deck "$token.pptx" 2>&1); rc=$?
+[[ $rc -eq 0 ]] && jq -e '.readOnly == false and .saved == true' <<<"$out" >/dev/null; check "list finds the deck, not read-only, saved" $?
+
+"$P" read --deck "$token.pptx" >/dev/null 2>&1; "$P" read --deck "$token.pptx" --slide-id "$sid" >/dev/null 2>&1
+"$P" export --deck "$token.pptx" --slide-id "$sid" --out "$work/first.png" >/dev/null 2>&1
+out=$("$P" list --deck "$token.pptx" 2>&1)
+jq -e '.saved == true' <<<"$out" >/dev/null && [[ $(text) == "$orig" ]]; check "read and export leave the deck saved and unchanged" $?
+
+out=$("$P" read --deck "$token.pptx" 2>&1); rc=$?
+[[ $rc -eq 0 ]] && jq -e 'type=="array" and length==1 and (.[0]|has("slideId"))' <<<"$out" >/dev/null; check "read without a slide id returns a flat list of slide titles" $?
+
+want='Tàil – ’q’ $x `t "z" 😀'
+rep Tail "$want"
+[[ $rc -eq 0 && $(text) == "Alpha Beta Gamma Delta 😀 $want" ]]; check "replace after an emoji, with non-ASCII, quotes, \$ and backtick, is byte-exact" $?
+jq -j .after <<<"$out" | cmp -s - <(printf '%s' "Alpha Beta Gamma Delta 😀 $want"); check "replace output reaches WSL as the same UTF-8 bytes" $?
+rep "$want" Tail; [[ $rc -eq 0 && $(text) == "$orig" ]]; check "replace can be reverted exactly" $?
+
+rep Beta Bé
+[[ $rc -eq 0 ]] && "$P" read --deck "$token.pptx" --slide-id "$sid" | jq -e ".shapes[]|select(.id==$box)|(.runs|map(select(.text==\"Bé\" and .bold and .color==255))|length==1) and (.runs|map(select(.link==\"https://example.com/\"))|length==1)" >/dev/null
+check "replace keeps the run's own formatting and a neighbouring hyperlink" $?
+rep Bé Beta
+
+rep a X; [[ $rc -eq 4 && $(text) == "$orig" ]]; check "ambiguous find refused, text unchanged" $?
+rep zzz X; [[ $rc -eq 4 && $(text) == "$orig" ]]; check "missing find refused" $?
+rep alpha X; [[ $rc -eq 4 ]]; check "match is case-sensitive" $?
+rep $'Alpha\rBeta' X "$token.pptx" "$two"; [[ $rc -eq 4 && $out == *"within one line"* ]]; check "find spanning two paragraphs refused for its line break" $?
+rep Alpha X "$token.pptx" "$empty"; [[ $rc -eq 4 && $out == *"no text"* ]]; check "shape without text refused" $?
+rep '' X; [[ $rc -eq 4 && $out == *"required"* ]]; check "empty find refused" $?
+rep Tail ''; [[ $rc -eq 4 && $(text) == "$orig" ]]; check "empty replacement refused" $?
+rep Tail Tail2 "$token.pptx" "$box" "--test-corrupt 1"; [[ $rc -eq 5 && $out == *reverted* && $(text) == "$orig" ]]; check "failed post-check exits 5 and reverts the edit" $?
+rep Tail $'a\nb'; [[ $rc -eq 4 && $(text) == "$orig" ]]; check "replacement with a line break refused" $?
+rep Gamma Gamm; [[ $rc -eq 4 && $(text) == "$orig" ]]; check "edit inside a hyperlink refused" $?
+rep "Alpha Beta" X; [[ $rc -eq 4 && $(text) == "$orig" ]]; check "match spanning differently formatted runs refused" $?
+
+printf '\xEF\xBB\xBFTail\r\n' > "$work/f"; printf 'Tail2\r\n' > "$work/r"
+out=$("$P" replace --deck "$token.pptx" --slide-id "$sid" --shape-id "$box" --find-file "$work/f" --replace-file "$work/r" 2>&1); rc=$?
+[[ $rc -eq 0 && $(text) == "${orig%Tail}Tail2" ]]; check "BOM and trailing CRLF in the text files are stripped" $?
+rep Tail2 Tail
+
+rep Tail Tail2 "$token-ro.pptx"; [[ $rc -eq 4 && $out == *read-only* ]]; check "read-only deck refused" $?
+"$P" list --deck "$token" >/dev/null 2>&1; [[ $? -eq 3 ]]; check "filter matching two decks refused" $?
+"$P" list --deck no-such-deck-$RANDOM >/dev/null 2>&1; [[ $? -eq 3 ]]; check "filter matching no deck refused" $?
+
+"$P" export --deck "$token.pptx" --slide-id "$sid" --out "$work/s.png" >/dev/null 2>&1
+[[ $(head -c 4 "$work/s.png" | od -An -tx1 | tr -d ' \n') == 89504e47 ]]; check "export writes a PNG readable from WSL" $?
+[[ $(text) == "$orig" ]]; check "deck text is as it started" $?

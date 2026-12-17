@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# Usage: pptlive <list|read|export|replace> --deck <filter> [--slide-id N] [--shape-id N]
+#        [--find-file F] [--replace-file F] [--out PNG] [--test-corrupt 1 (selftest only)]
+# Find and replace text come from UTF-8 files so shell quoting and encoding cannot corrupt them.
+# Exit codes: 2 cannot attach, 3 deck/slide/shape not found or ambiguous, 4 refused by a guard,
+# 5 edit made but post-check failed, 1 other.
+set -euo pipefail
+here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+verb=${1:?verb}; shift
+deck=; slide=; shape=; findf=; replf=; out=; corrupt=
+while [[ $# -gt 0 ]]; do
+  [[ $# -ge 2 ]] || { echo "option $1 needs a value" >&2; exit 1; }
+  case $1 in
+    --deck) deck=$2;; --slide-id) slide=$2;; --shape-id) shape=$2;;
+    --find-file) findf=$2;; --replace-file) replf=$2;; --out) out=$2;; --test-corrupt) corrupt=$2;;
+    *) echo "unknown option $1" >&2; exit 1;;
+  esac
+  shift 2
+done
+
+# File text without a BOM, trailing newline or trailing CR; other line breaks stay so the guards see them.
+read_text() {
+  local t; t=$(cat "$1")
+  t=${t#$'\xEF\xBB\xBF'}
+  printf '%s' "${t%$'\r'}"
+}
+find=; repl=; outwin=
+[[ -n $findf ]] && find=$(read_text "$findf")
+[[ -n $replf ]] && repl=$(read_text "$replf")
+[[ -n $out ]] && { : > "$out"; outwin=$(wslpath -w "$(realpath "$out")"); }
+
+json=$(jq -n --arg verb "$verb" --arg deck "$deck" --arg slideId "$slide" --arg shapeId "$shape" \
+  --arg find "$find" --arg replace "$repl" --arg out "$outwin" --arg corrupt "$corrupt" \
+  '{verb:$verb,deck:$deck,slideId:$slideId,shapeId:$shapeId,find:$find,replace:$replace,out:$out,testCorrupt:($corrupt != "")}')
+"$here/ps-run" "$here/pptlive.ps1" "$json" || { rc=$?; [[ -n $out && ! -s $out ]] && rm -f "$out"; exit $rc; }
