@@ -3,10 +3,11 @@
 # Runs a PowerShell 5.1 script on the Windows side with $ARGS_B64 set to the base64 of <json-args>.
 # The script goes in -EncodedCommand because -File is blocked by the default execution policy and
 # piping it on stdin silently stops after the first multi-line block. Windows caps a command line
-# at about 32,000 characters.
+# at about 32,000 characters, so whole-line comments and indentation are stripped first (the bodies
+# have no here-strings, where that would change the text).
 set -euo pipefail
 body=${1:?body.ps1}; json=${2:?json}
 args=$(printf '%s' "$json" | base64 -w0)
-encoded=$({ echo "\$ProgressPreference='SilentlyContinue'; \$ARGS_B64='$args'"; cat "$body"; } | iconv -f UTF-8 -t UTF-16LE | base64 -w0)
+encoded=$({ echo "\$ProgressPreference='SilentlyContinue'; \$ARGS_B64='$args'"; sed -e '/^[[:space:]]*#/d' -e 's/^[[:space:]]*//' "$body"; } | iconv -f UTF-8 -t UTF-16LE | base64 -w0)
 (( ${#encoded} < 30000 )) || { echo "ps-run: encoded script is ${#encoded} characters; the Windows command-line limit is about 32000" >&2; exit 1; }
 powershell.exe -NoProfile -OutputFormat Text -EncodedCommand "$encoded" 2>&1 | tr -d '\r'

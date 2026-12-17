@@ -3,18 +3,22 @@ $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
 $a = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($ARGS_B64)) | ConvertFrom-Json
 $app = [Runtime.InteropServices.Marshal]::GetActiveObject('PowerPoint.Application')
-$root = Join-Path $env:TEMP 'pptlive-selftest'
+# One folder per run, named by the run's random token, so cleanup touches only this run's files.
+$root = Join-Path $env:TEMP $a.token
+# FullNames of this run's decks as PowerPoint reported them; cleanup closes only these ($env:TEMP may
+# be an 8.3 path that PowerPoint expands, so the folder path cannot be matched).
+$owned = Join-Path $root 'owned.txt'
 
 function Close-Selftest {
-  foreach ($p in @($app.Presentations)) {
-    if ($p.FullName.IndexOf('pptlive-selftest', [StringComparison]::OrdinalIgnoreCase) -ge 0) { $p.Saved = -1; $p.Close() }
+  if (Test-Path $owned) {
+    $names = @(Get-Content -Encoding UTF8 $owned)
+    foreach ($p in @($app.Presentations)) { if ($names -contains $p.FullName) { $p.Saved = -1; $p.Close() } }
   }
   if (Test-Path $root) { Remove-Item -Recurse -Force $root }
 }
 
 if ($a.action -eq 'setup') {
-  Close-Selftest   # also clears presentations left open by a killed earlier run
-  New-Item -ItemType Directory -Force $root | Out-Null
+  New-Item -ItemType Directory $root | Out-Null
   $before = $app.Presentations.Count
   $p = $app.Presentations.Add(0)
   $slide = $p.Slides.AddSlide(1, $p.SlideMaster.CustomLayouts(7))
@@ -26,15 +30,26 @@ if ($a.action -eq 'setup') {
   $tr.Characters(7, 4).Font.Color.RGB = 255
   $tr.Characters(12, 5).Font.Italic = -1
   $tr.Characters(12, 5).ActionSettings(1).Hyperlink.Address = 'https://example.com/'
+  $hover = $tr.Characters(18, 5).ActionSettings(2)   # mouse-over on "Delta"
+  $hover.Action = 7                                  # ppActionHyperlink
+  $hover.Hyperlink.Address = 'https://example.org/'
   $two = $slide.Shapes.AddTextbox(1, 50, 150, 600, 60)
   $two.TextFrame.TextRange.Text = "Alpha`rBeta"
+  $two.TextFrame.TextRange.Characters(7, 4).ActionSettings(2).Action = 1   # mouse-over Next Slide on "Beta"
   $empty = $slide.Shapes.AddTextbox(1, 50, 250, 600, 60)
+  $edge = $slide.Shapes.AddTextbox(1, 50, 350, 600, 60)
+  $edge.TextFrame.TextRange.Text = 'banana xy'
+  $edge.TextFrame.TextRange.Characters(8, 1).Font.BaselineOffset = 0.3
+  $edge.TextFrame.TextRange.Characters(9, 1).Font.BaselineOffset = 0.2
   $main = Join-Path $root ($a.token + '.pptx')
   $p.SaveAs($main)
+  Add-Content -Encoding UTF8 $owned $p.FullName
   $ro = Join-Path $root ($a.token + '-ro.pptx')
   $p.SaveCopyAs($ro)
-  $null = $app.Presentations.Open($ro, -1, 0, 0)
-  [ordered]@{ slideId = $slide.SlideID; shapeId = $box.Id; twoParagraphShapeId = $two.Id; emptyShapeId = $empty.Id; presentationsBefore = $before } | ConvertTo-Json
+  $rop = $app.Presentations.Open($ro, -1, 0, 0)
+  Add-Content -Encoding UTF8 $owned $rop.FullName
+  [ordered]@{ slideId = $slide.SlideID; shapeId = $box.Id; twoParagraphShapeId = $two.Id; emptyShapeId = $empty.Id
+              edgeShapeId = $edge.Id; presentationsBefore = $before } | ConvertTo-Json
 } elseif ($a.action -eq 'teardown') {
   Close-Selftest
   [ordered]@{ presentationsAfter = $app.Presentations.Count; rootExists = (Test-Path $root) } | ConvertTo-Json

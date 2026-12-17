@@ -26,13 +26,13 @@ Needs: WSL2 with `powershell.exe` and `jq`; PowerPoint desktop running as the sa
 | Verb | What it does | Writes? |
 |---|---|---|
 | `list` | `fullName`, `readOnly`, `saved`, slide count of the matched deck | no |
-| `read` | slide titles, or one slide's shapes, text, runs (font, size, bold, italic, underline, colour, link), animation and comment counts | no |
+| `read` | slide titles, or one slide's shapes, text, runs (font, size, bold, italic, underline, superscript, subscript, baseline offset, colour, click and mouse-over link and action), animation and comment counts | no |
 | `export` | slide to a 1600 px wide PNG at a WSL path | no (file only) |
 | `replace` | one substring in one shape's text | yes |
 
-Exit codes: 2 cannot attach (not running, different elevation, or not FullLanguage mode), 3 deck, slide or shape not found or filter ambiguous, 4 refused by a guard, 5 edit made but the post-check failed (it reverts by position and says whether that worked; inspect the slide), 1 other (a message about a rejected call means PowerPoint is busy, for example the owner is typing: retry shortly).
+Exit codes: 2 cannot attach (not running, different elevation, or not FullLanguage mode), 3 deck, slide or shape not found or filter ambiguous, 4 refused by a guard, 5 the text after the edit is not what was expected (it reverts only if its replacement is still where it put it, otherwise leaves the text alone, and says which; inspect the slide), 1 other (a message about a rejected call means PowerPoint is busy, for example the owner is typing: retry shortly).
 
-`replace` refuses, changing nothing, when: the deck is read-only; the find text occurs zero or several times (case-sensitive) or PowerPoint's own Find lands elsewhere; the replacement is empty (delete by hand) or either text has a line break; the match overlaps a hyperlink; the match spans runs with different formatting.
+`replace` refuses, changing nothing, when: the deck is read-only; the find text occurs zero or several times (case-sensitive; overlapping occurrences count, so `ana` in `banana` is refused) or PowerPoint's own Find lands elsewhere; the replacement is empty (delete by hand) or either text has a line break; the match overlaps a click or mouse-over hyperlink or other action (such as Next Slide); the match spans runs with different formatting (font, size, bold, italic, underline, colour, superscript, subscript or baseline offset).
 
 ## Risks and what handles them
 
@@ -41,8 +41,8 @@ Exit codes: 2 cannot attach (not running, different elevation, or not FullLangua
 | Co-authors see each edit as AutoSave syncs it | Only edit when asked; one small edit; the guards above; tell the owner when co-authors are present |
 | Undo | Not established that Ctrl+Z undoes a COM edit. Revert by replacing the new text with the old (selftest covers it). Version History restore replaces the whole file and discards co-authors' later edits; PowerPoint cannot name a version, so do not promise a restore point |
 | Formatting loss | Assigning `TextRange.Text` collapsed bold, italic and hyperlinks to one run (tested), so `replace` edits only the substring |
-| Hyperlink loss | Replacing inside a hyperlinked run drops the link (tested), so `replace` refuses; the owner edits that by hand |
-| Another person edits the same shape | Not tested. The exact-match guard fails if the text changed since you read it; re-read just before each edit |
+| Hyperlink loss | Replacing inside a hyperlinked run drops the link (tested), so `replace` refuses on any click or mouse-over link or action; the owner edits that by hand |
+| Another person edits the same shape | Not tested. The exact-match guard fails if the text changed since you read it; re-read just before each edit. If it changes during the edit, the exit-5 revert skips: it writes only through a case-sensitive Replace bounded to its own replacement text |
 | Non-ASCII or special text corrupted | Text travels as base64 JSON from files; tested with é, –, ’, an emoji, quotes, `$` and a backtick, byte for byte |
 | Broad access | The helper has four verbs; PowerShell still runs as the user. Never run free-form COM against the owner's deck |
 | Stale or wrong target | Ids, not positions; read again before editing |
@@ -53,7 +53,7 @@ Save, SaveAs or Close the owner's deck; delete slides or shapes; bypass the exec
 
 ## Tested and not tested
 
-Tested on PowerShell 5.1 and PowerPoint desktop (Windows 11): attaching; list, read and export on a live SharePoint deck; one `InsertAfter` edit to a live title (the deck stayed `saved`); the selftest cases on a blank deck: each guard listed above except the Find-position check, byte-exact round trips, the exit-5 revert (forced with a test-only flag), read and export leaving the deck saved, and cleanup.
+Tested on PowerShell 5.1 and PowerPoint desktop (Windows 11): attaching; list, read and export on a live SharePoint deck; one `InsertAfter` edit to a live title (the deck stayed `saved`); the selftest cases on a blank deck as they stood then: the guards except the Find-position check, byte-exact round trips, the exit-5 revert (forced with a test-only flag), read and export leaving the deck saved, and cleanup. Added since and not yet run on Windows: the mouse-over-link, action, overlapping-occurrence and baseline-offset guards, the revert skip when the text changed (simulated), keeping an existing `--out` file when export fails, cleanup closing only the decks that run recorded, and stripping comments and indentation before encoding.
 
 Not tested: what other people see and how soon; the Find-position guard and PowerShell outside FullLanguage mode (never triggered); a revert that follows a real mismatch rather than the forced one; Ctrl+Z after a COM edit; two people editing the same shape; the retry when PowerPoint is busy (RPC call rejected, e.g. the owner is typing); Protected View; elevation mismatch; PowerPoint not running; several PowerPoint processes; PowerPoint in the browser.
 

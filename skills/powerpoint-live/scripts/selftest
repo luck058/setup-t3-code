@@ -14,7 +14,7 @@ check() { # check <name> <condition result: 0=pass>
   else echo "FAIL $1"; echo "     last rc=${rc:-?} output: $(head -c 300 <<<"${out:-}" | tr '\n' ' ')"; fails=$((fails+1)); fi
 }
 teardown() {
-  local t; t=$("$here/ps-run" "$here/selftest-scratch.ps1" '{"action":"teardown"}')
+  local t; t=$("$here/ps-run" "$here/selftest-scratch.ps1" "{\"action\":\"teardown\",\"token\":\"$token\"}")
   echo "teardown: $t" | tr -d '\n '; echo
   jq -e '.rootExists == false and .presentationsAfter == '"${before:-0}" <<<"$t" >/dev/null 2>&1
   check "teardown leaves no selftest files and the original open-deck count" $?
@@ -24,7 +24,7 @@ trap 'teardown; echo "$passes passed, $fails failed"; exit $(( fails ? 1 : 0 ))'
 
 setup=$("$here/ps-run" "$here/selftest-scratch.ps1" "{\"action\":\"setup\",\"token\":\"$token\"}") || { echo "$setup"; echo "setup failed"; fails=1; exit 1; }
 sid=$(jq -r .slideId <<<"$setup"); box=$(jq -r .shapeId <<<"$setup"); before=$(jq -r .presentationsBefore <<<"$setup")
-two=$(jq -r .twoParagraphShapeId <<<"$setup"); empty=$(jq -r .emptyShapeId <<<"$setup")
+two=$(jq -r .twoParagraphShapeId <<<"$setup"); empty=$(jq -r .emptyShapeId <<<"$setup"); edge=$(jq -r .edgeShapeId <<<"$setup")
 
 text() { "$P" read --deck "$token.pptx" --slide-id "$sid" | jq -j ".shapes[] | select(.id==$box) | .text"; }
 rep() { # rep <find> <replacement> [deck] [shape id] [extra pptlive args]; leaves output in $out, status in $rc
@@ -63,10 +63,23 @@ rep $'Alpha\rBeta' X "$token.pptx" "$two"; [[ $rc -eq 4 && $out == *"within one 
 rep Alpha X "$token.pptx" "$empty"; [[ $rc -eq 4 && $out == *"no text"* ]]; check "shape without text refused" $?
 rep '' X; [[ $rc -eq 4 && $out == *"required"* ]]; check "empty find refused" $?
 rep Tail ''; [[ $rc -eq 4 && $(text) == "$orig" ]]; check "empty replacement refused" $?
-rep Tail Tail2 "$token.pptx" "$box" "--test-corrupt 1"; [[ $rc -eq 5 && $out == *reverted* && $(text) == "$orig" ]]; check "failed post-check exits 5 and reverts the edit" $?
+rep Tail Tail2 "$token.pptx" "$box" "--test-corrupt postcheck"; [[ $rc -eq 5 && $out == *reverted* && $(text) == "$orig" ]]; check "failed post-check exits 5 and reverts the edit" $?
+# The simulated co-author turns Tail into Sail, so the replacement Sa is at the old offset although
+# Replace wrote nothing; a revert there would give Tailil.
+rep Tail Sa "$token.pptx" "$box" "--test-corrupt race"
+[[ $rc -eq 5 && $out == *"not attempted"* && $(text) == "${orig%Tail}Sail" ]]; check "text changed under the edit: exits 5 and leaves the other edit alone" $?
+rep Sail Tail
 rep Tail $'a\nb'; [[ $rc -eq 4 && $(text) == "$orig" ]]; check "replacement with a line break refused" $?
 rep Gamma Gamm; [[ $rc -eq 4 && $(text) == "$orig" ]]; check "edit inside a hyperlink refused" $?
+"$P" read --deck "$token.pptx" --slide-id "$sid" | jq -e ".shapes[]|select(.id==$box)|.runs|map(select(.text==\"Delta\" and .hoverLink==\"https://example.org/\" and .link==\"\"))|length==1" >/dev/null
+check "read shows a mouse-over link apart from the click link" $?
+rep Delta Delt; [[ $rc -eq 4 && $out == *hyperlink* && $(text) == "$orig" ]]; check "edit inside a mouse-over hyperlink refused" $?
+rep Beta Bet "$token.pptx" "$two"; [[ $rc -eq 4 && $out == *action* ]]; check "edit inside a mouse-over Next Slide action refused" $?
 rep "Alpha Beta" X; [[ $rc -eq 4 && $(text) == "$orig" ]]; check "match spanning differently formatted runs refused" $?
+rep xy X "$token.pptx" "$edge"; [[ $rc -eq 4 && $out == *"different formatting"* ]]; check "match spanning runs raised by different amounts refused" $?
+rep ana X "$token.pptx" "$edge"; [[ $rc -eq 4 && $out == *"more than once"* ]]; check "overlapping occurrences count as ambiguous" $?
+rep nan NaN "$token.pptx" "$edge"; [[ $rc -eq 0 ]]; check "a single occurrence inside a repeating word is accepted" $?
+rep NaN nan "$token.pptx" "$edge"
 
 printf '\xEF\xBB\xBFTail\r\n' > "$work/f"; printf 'Tail2\r\n' > "$work/r"
 out=$("$P" replace --deck "$token.pptx" --slide-id "$sid" --shape-id "$box" --find-file "$work/f" --replace-file "$work/r" 2>&1); rc=$?
@@ -79,4 +92,8 @@ rep Tail Tail2 "$token-ro.pptx"; [[ $rc -eq 4 && $out == *read-only* ]]; check "
 
 "$P" export --deck "$token.pptx" --slide-id "$sid" --out "$work/s.png" >/dev/null 2>&1
 [[ $(head -c 4 "$work/s.png" | od -An -tx1 | tr -d ' \n') == 89504e47 ]]; check "export writes a PNG readable from WSL" $?
+printf 'keep-bytes' > "$work/keep.png"
+"$P" export --deck no-such-deck-$RANDOM --slide-id "$sid" --out "$work/keep.png" >/dev/null 2>&1; rc=$?
+[[ $rc -eq 3 && $(cat "$work/keep.png") == keep-bytes && -z $(find "$work" -name '.pptlive.*') ]]
+check "failed export leaves an existing file and no temporary file" $?
 [[ $(text) == "$orig" ]]; check "deck text is as it started" $?
