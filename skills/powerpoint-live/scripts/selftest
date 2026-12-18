@@ -14,7 +14,7 @@ check() { # check <name> <condition result: 0=pass>
   else echo "FAIL $1"; echo "     last rc=${rc:-?} output: $(head -c 300 <<<"${out:-}" | tr '\n' ' ')"; fails=$((fails+1)); fi
 }
 teardown() {
-  local t; t=$("$here/ps-run" "$here/selftest-scratch.ps1" "{\"action\":\"teardown\",\"token\":\"$token\"}")
+  local t; t=$("$here/ps-run" "{\"action\":\"teardown\",\"token\":\"$token\"}" "$here/selftest-scratch.ps1")
   echo "teardown: $t" | tr -d '\n '; echo
   jq -e '.rootExists == false and .presentationsAfter == '"${before:-0}" <<<"$t" >/dev/null 2>&1
   check "teardown leaves no selftest files and the original open-deck count" $?
@@ -22,9 +22,10 @@ teardown() {
 }
 trap 'teardown; echo "$passes passed, $fails failed"; exit $(( fails ? 1 : 0 ))' EXIT
 
-setup=$("$here/ps-run" "$here/selftest-scratch.ps1" "{\"action\":\"setup\",\"token\":\"$token\"}") || { echo "$setup"; echo "setup failed"; fails=1; exit 1; }
+setup=$("$here/ps-run" "{\"action\":\"setup\",\"token\":\"$token\"}" "$here/selftest-scratch.ps1") || { echo "$setup"; echo "setup failed"; fails=1; exit 1; }
 sid=$(jq -r .slideId <<<"$setup"); box=$(jq -r .shapeId <<<"$setup"); before=$(jq -r .presentationsBefore <<<"$setup")
 two=$(jq -r .twoParagraphShapeId <<<"$setup"); empty=$(jq -r .emptyShapeId <<<"$setup"); edge=$(jq -r .edgeShapeId <<<"$setup")
+s2=$(jq -r .slide2Id <<<"$setup"); s3=$(jq -r .slide3Id <<<"$setup"); seedError=$(jq -r '.seedError // empty' <<<"$setup")
 
 text() { "$P" read --deck "$token.pptx" --slide-id "$sid" | jq -j ".shapes[] | select(.id==$box) | .text"; }
 rep() { # rep <find> <replacement> [deck] [shape id] [extra pptlive args]; leaves output in $out, status in $rc
@@ -43,7 +44,7 @@ out=$("$P" list --deck "$token.pptx" 2>&1)
 jq -e '.saved == true' <<<"$out" >/dev/null && [[ $(text) == "$orig" ]]; check "read and export leave the deck saved and unchanged" $?
 
 out=$("$P" read --deck "$token.pptx" 2>&1); rc=$?
-[[ $rc -eq 0 ]] && jq -e 'type=="array" and length==1 and (.[0]|has("slideId"))' <<<"$out" >/dev/null; check "read without a slide id returns a flat list of slide titles" $?
+[[ $rc -eq 0 ]] && jq -e 'type=="array" and length==3 and (.[0]|has("slideId"))' <<<"$out" >/dev/null; check "read without a slide id returns a flat list of slide titles" $?
 
 want='Tàil – ’q’ $x `t "z" 😀'
 rep Tail "$want"
@@ -85,6 +86,54 @@ printf '\xEF\xBB\xBFTail\r\n' > "$work/f"; printf 'Tail2\r\n' > "$work/r"
 out=$("$P" replace --deck "$token.pptx" --slide-id "$sid" --shape-id "$box" --find-file "$work/f" --replace-file "$work/r" 2>&1); rc=$?
 [[ $rc -eq 0 && $(text) == "${orig%Tail}Tail2" ]]; check "BOM and trailing CRLF in the text files are stripped" $?
 rep Tail2 Tail
+
+D=$token.pptx; start="[$sid,$s2,$s3]"
+order() { "$P" read --deck "${1:-$D}" | jq -c 'map(.slideId)'; }
+mov() { out=$("$P" move "$@" 2>&1); rc=$?; }
+mov --deck "$D" --slide-id "$sid" --after-slide-id "$s3"
+[[ $rc -eq 0 && $(order) == "[$s2,$s3,$sid]" ]] && jq -e '.moved and .previousSlideId == null' <<<"$out" >/dev/null
+check "move the first slide after the last; it had no predecessor" $?
+mov --deck "$D" --slide-id "$sid" --first; [[ $rc -eq 0 && $(order) == "$start" ]]; check "move --first undoes it" $?
+mov --deck "$D" --slide-id "$s3" --after-slide-id "$sid"
+[[ $rc -eq 0 && $(order) == "[$sid,$s3,$s2]" ]] && jq -e ".previousSlideId == $s2" <<<"$out" >/dev/null
+check "move a slide back after the first; reports its old predecessor" $?
+mov --deck "$D" --slide-id "$s3" --after-slide-id "$s2"; [[ $rc -eq 0 && $(order) == "$start" ]]; check "moving it after its old predecessor undoes it" $?
+mov --deck "$D" --slide-id "$s2" --after-slide-id "$sid"
+[[ $rc -eq 0 && $(order) == "$start" ]] && jq -e '.moved == false' <<<"$out" >/dev/null; check "a slide already in place is not moved" $?
+mov --deck "$D" --slide-id "$sid" --after-slide-id "0$sid"; [[ $rc -eq 4 ]]; check "move after itself refused, however the id is written" $?
+mov --deck "$D" --slide-id "$sid" --after-slide-id 999999; [[ $rc -eq 3 ]]; check "move after a missing slide refused" $?
+mov --deck "$D" --slide-id "$s2" --first --after-slide-id "$s3"; [[ $rc -eq 4 ]]; check "move with both --first and --after-slide-id refused" $?
+mov --deck "$D" --slide-id "$s2"; [[ $rc -eq 4 ]]; check "move with neither --first nor --after-slide-id refused" $?
+mov --deck "$D" --slide-id "$s2" --first --after-slide-id ''; [[ $rc -eq 1 && $out == *"needs a value"* ]]; check "empty option value refused" $?
+mov --deck "$token-ro.pptx" --slide-id "$s2" --first
+[[ $rc -eq 4 && $out == *read-only* && $(order "$token-ro.pptx") == "$start" ]]; check "move on a read-only deck refused, its order unchanged" $?
+[[ $(order) == "$start" ]]; check "refused moves leave the order unchanged" $?
+
+comments() { "$P" read --deck "${2:-$D}" --slide-id "$sid" | jq -c "${1:-.comments}"; }
+cmt() { # cmt <text> [deck] [slide id] [shape id]; leaves output in $out, status in $rc
+  printf '%s' "$1" > "$work/t"
+  out=$("$P" comment --deck "${2:-$D}" --slide-id "${3:-$sid}" ${4:+--shape-id "$4"} --text-file "$work/t" 2>&1); rc=$?
+}
+[[ -z $seedError ]] && comments '.comments | length == 1 and (.[0] | .text == "seeded" and (.author | length) > 0 and (.replies | length) == 1 and .replies[0].text == "seeded reply")' | grep -qx true
+check "read lists a comment's author and text and its reply${seedError:+ (seeding failed: $seedError)}" $?
+note='Revoir l’intro – 😀 "ok" $x `t'
+cmt "$note"
+[[ $rc -eq 0 ]] && "$P" read --deck "$D" --slide-id "$sid" | jq -e --arg t "$note" '.comments | map(select(.text == $t and (.author | length) > 0)) | length == 1' >/dev/null
+check "comment on a slide that has comments, with non-ASCII, quotes, \$ and backtick, reads back byte-exact" $?
+corner=$("$P" read --deck "$D" --slide-id "$sid" | jq -c ".shapes[] | select(.id==$box) | [.left + .width, .top]")
+cmt "next to the box" "$D" "$sid" "$box"
+[[ $rc -eq 0 ]] && jq -e --argjson c "$corner" '(.comment.left - $c[0] | fabs) < 0.5 and (.comment.top - $c[1] | fabs) < 0.5 and .commentsAfter == .commentsBefore + 1' <<<"$out" >/dev/null
+check "comment on a shape is placed at its top right corner" $?
+n=$(comments '.comments | length')
+cmt ''; [[ $rc -eq 4 ]]; check "empty comment refused" $?
+cmt $'a\nb'; [[ $rc -eq 4 && $out == *"one line"* ]]; check "comment with a line break refused" $?
+cmt $'a\xe2\x80\xa8b'; [[ $rc -eq 4 && $out == *"one line"* ]]; check "comment with a Unicode line separator refused" $?
+cmt x "$D" "$sid" 999999; [[ $rc -eq 3 ]]; check "comment on a missing shape refused" $?
+cmt x "$D" 999999; [[ $rc -eq 3 ]]; check "comment on a missing slide refused" $?
+ro=$(comments '.comments | length' "$token-ro.pptx")
+cmt x "$token-ro.pptx"
+[[ $rc -eq 4 && $out == *read-only* && $(comments '.comments | length' "$token-ro.pptx") == "$ro" ]]; check "comment on a read-only deck refused, adding nothing" $?
+[[ $(comments '.comments | length') == "$n" ]]; check "refused comments add nothing" $?
 
 rep Tail Tail2 "$token-ro.pptx"; [[ $rc -eq 4 && $out == *read-only* ]]; check "read-only deck refused" $?
 "$P" list --deck "$token" >/dev/null 2>&1; [[ $? -eq 3 ]]; check "filter matching two decks refused" $?
