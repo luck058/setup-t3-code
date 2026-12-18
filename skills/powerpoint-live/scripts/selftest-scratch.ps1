@@ -41,8 +41,10 @@ if ($a.action -eq 'setup') {
   $edge.TextFrame.TextRange.Text = 'banana xy'
   $edge.TextFrame.TextRange.Characters(8, 1).Font.BaselineOffset = 0.3
   $edge.TextFrame.TextRange.Characters(9, 1).Font.BaselineOffset = 0.2
-  $slide2 = $p.Slides.AddSlide(2, $p.SlideMaster.CustomLayouts(7))
+  # Title and Content, unlike the Blank slides around it, so add's layout choice shows.
+  $slide2 = $p.Slides.AddSlide(2, $p.SlideMaster.CustomLayouts(2))
   $slide3 = $p.Slides.AddSlide(3, $p.SlideMaster.CustomLayouts(7))
+  $line = $slide3.Shapes.AddLine(50, 50, 300, 50)   # a shape with no text frame
   # A comment with a reply already on the slide, as on a reviewed deck. A failure is reported, not
   # thrown, so the other cases still run.
   $seedError = $null
@@ -58,7 +60,8 @@ if ($a.action -eq 'setup') {
   $rop = $app.Presentations.Open($ro, -1, 0, 0)
   Add-Content -Encoding UTF8 $owned $rop.FullName
   [ordered]@{ slideId = $slide.SlideID; shapeId = $box.Id; twoParagraphShapeId = $two.Id; emptyShapeId = $empty.Id
-              edgeShapeId = $edge.Id; slide2Id = $slide2.SlideID; slide3Id = $slide3.SlideID; seedError = $seedError
+              edgeShapeId = $edge.Id; slide2Id = $slide2.SlideID; slide3Id = $slide3.SlideID
+              titleShapeId = $slide2.Shapes.Title.Id; lineShapeId = $line.Id; seedError = $seedError
               presentationsBefore = $before } | ConvertTo-Json
 } elseif ($a.action -eq 'teardown') {
   Close-Selftest

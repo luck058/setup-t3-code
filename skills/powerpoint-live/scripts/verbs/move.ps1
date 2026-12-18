@@ -1,5 +1,4 @@
 # pptlive move: one slide to directly after another, or to the front. Runs after pptlive.ps1 (see there).
-function Get-Order { , @($deck.Slides | ForEach-Object { $_.SlideID }) }
 try {
   if ($deck.ReadOnly) { Fail 4 'presentation is read-only' }
   if ([bool]$a.first -eq [bool]$a.afterSlideId) { Fail 4 'give exactly one of --after-slide-id and --first' }
