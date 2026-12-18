@@ -41,7 +41,7 @@ Exit codes: 2 cannot attach (not running, different elevation, or not FullLangua
 
 `move` refuses, changing nothing, when: the deck is read-only; either slide is not found; the slide would move after itself; both or neither of `--after-slide-id` and `--first` are given. A slide already in place is left alone (`moved` false).
 
-`comment` refuses, adding nothing, when: the deck is read-only; the slide or shape is not found; the text is empty or has a line break. Comments longer than about 4,000 characters (fewer for non-Latin text) are refused before anything runs (the Windows command-line limit).
+`comment` refuses, adding nothing, when: the deck is read-only; the slide or shape is not found; the text is empty or has a line break.
 
 In every text file a BOM and one final line ending are dropped; other line breaks, Unicode line and paragraph separators included, are refused.
 
@@ -67,14 +67,15 @@ Save, SaveAs or Close the owner's deck; delete slides, shapes or comments; bypas
 
 ## Tested and not tested
 
-Tested on PowerShell 5.1 and PowerPoint desktop (Windows 11): attaching; list, read and export on a live SharePoint deck; one `InsertAfter` edit to a live title (the deck stayed `saved`); the selftest cases on a blank deck as they stood then: the guards except the Find-position check, byte-exact round trips, the exit-5 revert (forced with a test-only flag), read and export leaving the deck saved, and cleanup. Added since and not yet run on Windows: the mouse-over-link, action, overlapping-occurrence and baseline-offset guards, the revert skip when the text changed (simulated), keeping an existing `--out` file when export fails, cleanup closing only the decks that run recorded, stripping comments and indentation before encoding, and everything for `move` and `comment` (the verbs, their selftest cases, comments in `read`, sending one verb's file per call, refusing Unicode line separators, and keeping all but one final line ending of a text file).
+Tested on PowerShell 5.1 and PowerPoint desktop (Windows 11): attaching; list, read and export on a live SharePoint deck; one `InsertAfter` edit to a live title (the deck stayed `saved`); the selftest cases on a blank deck as they stood then: the guards except the Find-position check, byte-exact round trips, the exit-5 revert (forced with a test-only flag), read and export leaving the deck saved, and cleanup; `ps-run`'s launcher (below), with `ps-run-test` and with `selftest` before `move` and `comment` were added. Added since and not yet run on Windows: everything for `move` and `comment` (the verbs, their selftest cases, comments in `read`, sending one verb's file per call, refusing Unicode line separators).
 
 Not tested: what other people see and how soon; comments on a SharePoint or OneDrive deck (selftest's deck is local) and on a deck in legacy comment mode; whether PowerPoint keeps a modern comment at the position given; the owner deleting a comment by hand; the Find-position guard and PowerShell outside FullLanguage mode (never triggered); a revert that follows a real mismatch rather than the forced one; Ctrl+Z after a COM edit; two people editing the same shape; the retry when PowerPoint is busy (RPC call rejected, e.g. the owner is typing); Protected View; elevation mismatch; PowerPoint not running; several PowerPoint processes; PowerPoint in the browser.
 
 ## Traps found while building it (keep when changing the scripts)
 
-- `powershell.exe -File` is blocked by the default execution policy, from WSL or Windows paths. `ps-run` sends the script with `-EncodedCommand` (about 32,000 characters at most; it fails loudly past 30,000). That is why `pptlive` sends `pptlive.ps1`, the shared start, with only the verb's own file from `verbs/`; adding a verb means adding a file there.
-- Piping the script on stdin (`-Command -`) silently stops after the first multi-line block.
+- `powershell.exe -File` is blocked by the default execution policy, from WSL or Windows paths. Piping the script on stdin (`-Command -`) silently stops after the first multi-line block. The command line caps at about 32,000 characters. So `ps-run` sends only a fixed launcher with `-EncodedCommand`; the script and the JSON arguments follow on stdin as one base64 line each, and the launcher checks the language mode and runs the script. Run `scripts/ps-run-test` (uses `powershell.exe` in WSL, else `pwsh` or Docker) after changing `ps-run` or `pptlive`.
+- The JSON reaches `ps-run` on stdin because Linux caps one argument at 128 KiB, which escaped text can pass; each text still goes to `jq` as one argument, so it is capped at 128 KiB.
+- `pptlive` sends `pptlive.ps1`, the shared start, with only the verb's own file from `verbs/`; adding a verb means adding a file there.
 - Passing a `TextRange` COM object as a function argument hangs PowerShell at full CPU. Pass the shape and fetch the range inside. A hung `powershell.exe` outlives the bash side: find it with `powershell.exe -NoProfile -Command 'Get-Process powershell | Select Id,StartTime,CPU'` and stop only the one you started (`Stop-Process -Id N`).
 - `-EncodedCommand` prints progress as CLIXML unless `$ProgressPreference='SilentlyContinue'`; uncaught errors print as CLIXML too, so the body catches and prints plain text.
 - Do not name a PowerShell function `h`, `r` and the like: they collide with aliases.

@@ -1,0 +1,83 @@
+#!/usr/bin/env bash
+# Usage: ps-run-test
+# Tests ps-run and pptlive's JSON hand-off without PowerPoint: a powershell.exe stub records its arguments
+# and stdin, then runs them in the real powershell.exe under WSL, else in PowerShell 7 (a local pwsh, or
+# Docker). Covers the fixed-length command line, large bodies and texts, exit codes and output. COM still
+# needs `selftest` on Windows.
+# Prints PASS/FAIL per case; exits 1 if any case fails.
+set -uo pipefail
+here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+work=$(mktemp -d); fails=0; passes=0
+trap 'rm -rf "$work"; echo "$passes passed, $fails failed"; exit $(( fails ? 1 : 0 ))' EXIT
+
+check() { # check <name> <condition result: 0=pass>
+  if [[ $2 -eq 0 ]]; then echo "PASS $1"; passes=$((passes+1)); else echo "FAIL $1"; fails=$((fails+1)); fi
+}
+
+if real=$(command -v powershell.exe); then pwsh_cmd=("$real")
+elif command -v pwsh >/dev/null; then pwsh_cmd=(pwsh)
+else
+  case $(uname -m) in
+    x86_64) image=mcr.microsoft.com/powershell:7.4-ubuntu-22.04;;
+    aarch64|arm64) image=mcr.microsoft.com/powershell:7.4-mariner-2.0-arm64;;
+    *) echo "no pwsh and no PowerShell image for $(uname -m)" >&2; fails=1; exit 1;;
+  esac
+  pwsh_cmd=(docker run --rm -i "$image" pwsh)
+fi
+# The stub saves argv (NUL-separated) and stdin of its last call; STUB_RECORD_ONLY=1 skips PowerShell.
+mkdir "$work/bin"
+{ echo '#!/usr/bin/env bash'
+  echo "printf '%s\0' \"\$@\" > '$work/argv'; cat > '$work/stdin'"
+  echo '[[ ${STUB_RECORD_ONLY:-} == 1 ]] && exit 0'
+  printf '%q ' "${pwsh_cmd[@]}"; echo "\"\$@\" < '$work/stdin'"
+} > "$work/bin/powershell.exe"
+chmod +x "$work/bin/powershell.exe"
+export PATH="$work/bin:$PATH"
+
+# Calls that give ps-run no stdin close it, so a ps-run that stops piping fails here instead of hanging.
+# Bodies and texts. The large body is well past the old 30,000-character limit on the encoded command.
+small="$work/small.ps1"; printf '"small"\n' > "$small"
+large="$work/large.ps1"
+{ for i in $(seq 1500); do echo "\$null = 'padding line $i to grow the body past the old command-line limit'"; done
+  printf 'if ($true) {\n  "inside a multi-line block"\n}\n"END"\n'; } > "$large"
+echo_body="$work/echo.ps1"
+printf '%s\n' '$a = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($ARGS_B64)) | ConvertFrom-Json' \
+  '[Console]::OutputEncoding = [Text.Encoding]::UTF8' '[Console]::Out.Write($a.find + "|" + $a.replace)' > "$echo_body"
+quotes=$(head -c 32768 /dev/zero | tr '\0' '"')
+mixed=$(for i in $(seq 1600); do printf 'é – ’q’ 😀 $x `t\\ '; done)   # about 32 KiB
+big_json=$(jq -n --arg find "$quotes" --arg replace "$mixed" '{find:$find,replace:$replace}')
+
+out=$("$here/ps-run" '{}' "$large" </dev/null 2>&1); rc=$?
+[[ $rc -eq 0 && $out == $'inside a multi-line block\nEND' ]]; check "a body over the old limit runs to its end" $?
+
+export STUB_RECORD_ONLY=1
+rm -f "$work/argv"; "$here/ps-run" '{}' "$small" </dev/null; cp "$work/argv" "$work/argv1"
+rm -f "$work/argv"; "$here/ps-run" '{}' "$large" </dev/null; cp "$work/argv" "$work/argv2"
+rm -f "$work/argv"; "$here/ps-run" - "$small" <<<"$big_json"; cp "$work/argv" "$work/argv3"
+cmp -s "$work/argv1" "$work/argv2" && cmp -s "$work/argv1" "$work/argv3"
+check "the command line is the same for small and large bodies and arguments" $?
+
+sent() { # sent <find> <replace>: whether the JSON pptlive last sent carries exactly these texts
+  sed -n 2p "$work/stdin" | base64 -d | jq -e --arg f "$1" --arg r "$2" '.find == $f and .replace == $r' >/dev/null
+}
+printf '\xEF\xBB\xBF%s\r\n' "$quotes" > "$work/find"; printf '%s\n' "$quotes" > "$work/repl"
+"$here/pptlive" read --deck d --find-file "$work/find" --replace-file "$work/repl" </dev/null; rc=$?
+[[ $rc -eq 0 ]] && sent "$quotes" "$quotes"
+check "pptlive hands two 32 KiB texts of quotes to ps-run without BOM or trailing newline" $?
+printf 'Tail\n\n' > "$work/find"; printf 'New\r' > "$work/repl"
+"$here/pptlive" read --deck d --find-file "$work/find" --replace-file "$work/repl" </dev/null; rc=$?
+[[ $rc -eq 0 ]] && sent $'Tail\n' $'New\r'
+check "pptlive strips only one trailing LF and keeps a lone trailing CR" $?
+rm -f "$work/stdin"; printf 'ab\0cd' > "$work/nul"; printf 'x' > "$work/x"
+"$here/pptlive" read --deck d --find-file "$work/nul" --replace-file "$work/x" </dev/null 2>/dev/null; rc=$?
+[[ $rc -eq 1 && ! -e $work/stdin ]]; check "pptlive refuses a text file with a NUL byte" $?
+unset STUB_RECORD_ONLY
+
+out=$("$here/ps-run" - "$echo_body" <<<"$big_json"); rc=$?
+[[ $rc -eq 0 && $out == "$quotes|$mixed" ]]; check "32 KiB texts reach the body byte-exact" $?
+
+streams="$work/streams.ps1"
+printf '%s\n' '[Console]::Out.Write("out1`r`n"); [Console]::Out.Flush()' '[Console]::Error.Write("err1`r`n")' 'exit 4' > "$streams"
+"$here/ps-run" '{}' "$streams" </dev/null >"$work/o" 2>"$work/e"; rc=$?
+[[ $rc -eq 4 && $(od -An -c "$work/o" | tr -s ' ') == ' o u t 1 \n e r r 1 \n' && ! -s $work/e ]]
+check "exit code passes through; stdout and stderr merge on stdout without CR" $?
