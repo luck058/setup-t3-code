@@ -73,13 +73,43 @@ out=$("$P" list --deck "$token.pptx" 2>&1); rc=$?
 [[ $rc -eq 0 ]] && jq -e '.readOnly == false and .saved == true' <<<"$out" >/dev/null; check "list finds the deck, not read-only, saved" $?
 
 quiet() { out=$("$P" "$@" 2>&1 >/dev/null); rc=$?; return $rc; }   # keeps only messages, with their status
-quiet read --deck "$token.pptx" && quiet read --deck "$token.pptx" --slide-id "$sid" &&
-  quiet export --deck "$token.pptx" --slide-id "$sid" --out "$work/first.png" &&
+quiet read --deck "$token.pptx" && quiet read --deck "$token.pptx" --slide-id "$sid" && quiet read --deck "$token.pptx" --all &&
+  quiet export --deck "$token.pptx" --slide-id "$sid" --out "$work/first.png" && quiet export --deck "$token.pptx" --all --out-dir "$work/first" &&
   { out=$("$P" list --deck "$token.pptx" 2>&1); rc=$?; [[ $rc -eq 0 ]]; } &&
   jq -e '.saved == true' <<<"$out" >/dev/null && [[ $(text) == "$orig" ]]; check "read and export succeed and leave the deck saved and unchanged" $?
 
 out=$("$P" read --deck "$token.pptx" 2>&1); rc=$?
 [[ $rc -eq 0 ]] && jq -e 'type=="array" and length==3 and (.[0]|has("slideId"))' <<<"$out" >/dev/null; check "read without a slide id returns a flat list of slide titles" $?
+out=$("$P" read --deck "$token.pptx" 2>&1); rc=$?
+jq -e --arg t "$orig" '.[0].title == $t and .[1].title == "Second" and .[2].title == null' <<<"$out" >/dev/null
+check "a missing or empty title placeholder falls back to the first non-blank line of the first shape with text; none gives null" $?
+out=$("$P" read --deck "$token.pptx" --slide-id "$sid" 2>&1); rc=$?
+jq -e --arg t "$orig" ".title == \$t and (.shapes[] | select(.id==$box) | .fill == \"123456\" and .line == \"00FF00\" and .margins.left == 11)
+  and (.shapes[] | select(.id==$empty) | .fill == null and .line == null and (.margins | length) == 4)" <<<"$out" >/dev/null
+check "read gives fill and line as RRGGBB, null when invisible, and text margins" $?
+out=$("$P" read --deck "$token.pptx" --slide-id "$s3" 2>&1); rc=$?
+jq -e ".shapes[] | select(.id==$line) | (.line | test(\"^[0-9A-F]{6}$\")) and (has(\"margins\") | not)" <<<"$out" >/dev/null
+check "a line shape has a line colour and no text margins" $?
+out=$("$P" read --deck "$token.pptx" --all 2>&1); rc=$?
+all=$out; bad=0
+for id in "$sid" "$s2" "$s3"; do
+  [[ $(jq -cS --argjson id "$id" '.[] | select(.slideId == $id)' <<<"$all") == $("$P" read --deck "$token.pptx" --slide-id "$id" | jq -cS .) ]] || bad=1
+done
+[[ $rc -eq 0 && $bad -eq 0 ]] && jq -e "map(.slideId) == [$sid,$s2,$s3]" <<<"$all" >/dev/null
+check "read --all gives every slide's detail in order, as read --slide-id does" $?
+out=$("$P" export --deck "$token.pptx" --all --out-dir "$work/all" 2>&1); rc=$?; bad=0
+for id in "$sid" "$s2" "$s3"; do
+  [[ $(head -c 4 "$work/all/slide-$id.png" 2>/dev/null | od -An -tx1 | tr -d ' \n') == 89504e47 ]] || bad=1
+done
+[[ $rc -eq 0 && $bad -eq 0 && $(ls "$work/all" | wc -l) -eq 3 ]] &&
+  jq -e "map(.slideId) == [$sid,$s2,$s3] and all(.[]; .slideId as \$id | .exported | endswith(\"slide-\(\$id).png\"))" <<<"$out" >/dev/null 2>&1
+check "export --all writes one PNG per slide, named by slide id, and lists them in order" $?
+mkdir "$work/full"; printf keep > "$work/full/x"
+out=$("$P" export --deck "$token.pptx" --all --out-dir "$work/full" 2>&1); rc=$?
+[[ $rc -eq 1 && $(ls "$work/full") == x && -z $(find "$work" -maxdepth 1 -name '.pptlive.*') ]]
+check "export --all into an existing directory refused, leaving it as it was" $?
+out=$("$P" read --deck "$token.pptx" --all --slide-id "$sid" 2>&1); rc=$?
+[[ $rc -eq 1 && $out == *"--all"* ]]; check "read --all with --slide-id refused" $?
 
 want='Tàil – ’q’ $x `t "z" 😀'
 rep Tail "$want"; replaced=$out
@@ -88,7 +118,7 @@ jq -j .after <<<"$replaced" | cmp -s - <(printf '%s' "Alpha Beta Gamma Delta �
 rep "$want" Tail; [[ $rc -eq 0 && $(text) == "$orig" ]]; check "replace can be reverted exactly" $?
 
 rep Beta Bé
-[[ $rc -eq 0 ]] && "$P" read --deck "$token.pptx" --slide-id "$sid" | jq -e ".shapes[]|select(.id==$box)|(.runs|map(select(.text==\"Bé\" and .bold and .color==255))|length==1) and (.runs|map(select(.link==\"https://example.com/\"))|length==1)" >/dev/null
+[[ $rc -eq 0 ]] && "$P" read --deck "$token.pptx" --slide-id "$sid" | jq -e ".shapes[]|select(.id==$box)|(.runs|map(select(.text==\"Bé\" and .bold and .color==\"FF0000\"))|length==1) and (.runs|map(select(.link==\"https://example.com/\"))|length==1)" >/dev/null
 check "replace keeps the run's own formatting and a neighbouring hyperlink" $?
 rep Bé Beta
 

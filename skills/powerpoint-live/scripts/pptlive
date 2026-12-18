@@ -1,22 +1,25 @@
 #!/usr/bin/env bash
-# Usage: pptlive <list|read|export|replace|move|comment|add|fill> --deck <filter> [--slide-id N] [--shape-id N]
-#        [--find-file F] [--replace-file F] [--text-file F] [--after-slide-id N | --first] [--layout-slide-id N] [--out PNG]
+# Usage: pptlive <list|read|export|replace|move|comment|add|fill> --deck <filter> [--slide-id N | --all] [--shape-id N]
+#        [--find-file F] [--replace-file F] [--text-file F] [--after-slide-id N | --first] [--layout-slide-id N]
+#        [--out PNG | --out-dir DIR (export --all)]
 #        [--test-corrupt postcheck|race (selftest only)]
 # Find, replacement, comment and fill text come from UTF-8 files so shell quoting and encoding cannot corrupt them.
+# --all (read and export) works on every slide in one PowerShell run, allowed 300 s unless PS_RUN_TIMEOUT is set.
 # Exit codes: 2 cannot attach, 3 deck/slide/shape not found or ambiguous, 4 refused by a guard,
 # 5 the result is not what was expected, 1 other.
 set -euo pipefail
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 verb=${1:?verb}; shift
-deck=; slide=; shape=; findf=; replf=; textf=; after=; layout=; first=false; out=; corrupt=
+deck=; slide=; shape=; findf=; replf=; textf=; after=; layout=; first=false; all=false; out=; outdir=; corrupt=
 while [[ $# -gt 0 ]]; do
   [[ $1 == --first ]] && { first=true; shift; continue; }
+  [[ $1 == --all ]] && { all=true; shift; continue; }
   # An empty value would read as an absent option further on.
   [[ $# -ge 2 && -n $2 ]] || { echo "option $1 needs a value" >&2; exit 1; }
   case $1 in
     --deck) deck=$2;; --slide-id) slide=$2;; --shape-id) shape=$2;;
     --find-file) findf=$2;; --replace-file) replf=$2;; --text-file) textf=$2;;
-    --after-slide-id) after=$2;; --layout-slide-id) layout=$2;; --out) out=$2;; --test-corrupt) corrupt=$2;;
+    --after-slide-id) after=$2;; --layout-slide-id) layout=$2;; --out) out=$2;; --out-dir) outdir=$2;; --test-corrupt) corrupt=$2;;
     *) echo "unknown option $1" >&2; exit 1;;
   esac
   shift 2
@@ -32,6 +35,13 @@ read_text() {
   if [[ $t == *$'\r\n' ]]; then t=${t%$'\r\n'}; else t=${t%$'\n'}; fi
   into=$t
 }
+if [[ $all == true ]]; then
+  [[ $verb == read || $verb == export ]] || { echo "pptlive: --all is only for read and export" >&2; exit 1; }
+  [[ -z $slide && -z $out ]] || { echo "pptlive: --all takes no --slide-id or --out" >&2; exit 1; }
+  [[ $verb == read || -n $outdir ]] || { echo "pptlive: export --all needs --out-dir" >&2; exit 1; }
+  export PS_RUN_TIMEOUT=${PS_RUN_TIMEOUT:-300}
+fi
+[[ -z $outdir || ($all == true && $verb == export) ]] || { echo "pptlive: --out-dir is only for export --all" >&2; exit 1; }
 find=; repl=; text=; outwin=; tmp=
 [[ -n $findf ]] && read_text "$findf" find
 [[ -n $replf ]] && read_text "$replf" repl
@@ -45,15 +55,45 @@ if [[ -n $out ]]; then
   trap 'rm -f "$tmp"' EXIT
   outwin=$(wslpath -w "$tmp")
 fi
+# export --all fills a new hidden directory next to --out-dir and renames it to --out-dir only when every
+# slide's PNG is there, so a failure creates nothing. --out-dir must not exist yet.
+if [[ -n $outdir ]]; then
+  outdir=$(realpath -m -- "$outdir")
+  [[ ! -e $outdir ]] || { echo "pptlive: --out-dir $outdir already exists; give a new path" >&2; exit 1; }
+  parent=$(dirname "$outdir")
+  [[ -d $parent ]] || { echo "pptlive: $parent does not exist" >&2; exit 1; }
+  tmp=$(mktemp -d "$parent/.pptlive.XXXXXX")
+  trap 'rm -rf "$tmp"' EXIT
+  outwin=$(wslpath -w "$tmp")
+fi
 
 [[ $verb =~ ^[a-z]+$ && -f $here/verbs/$verb.ps1 ]] || { echo "pptlive: unknown verb '$verb'" >&2; exit 1; }
 # The JSON goes to ps-run on stdin: as an argument, escaped text could pass Linux's 128 KiB per-argument cap.
-jq -n --arg verb "$verb" --arg deck "$deck" --arg slideId "$slide" --arg shapeId "$shape" \
-  --arg find "$find" --arg replace "$repl" --arg text "$text" --arg afterSlideId "$after" \
-  --arg layoutSlideId "$layout" --argjson first "$first" --arg out "$outwin" --arg corrupt "$corrupt" \
-  '{verb:$verb,deck:$deck,slideId:$slideId,shapeId:$shapeId,find:$find,replace:$replace,text:$text,
-    afterSlideId:$afterSlideId,layoutSlideId:$layoutSlideId,first:$first,out:$out,testCorrupt:$corrupt}' |
-  "$here/ps-run" - "$here/pptlive.ps1" "$here/verbs/$verb.ps1"
+run() {
+  jq -n --arg verb "$verb" --arg deck "$deck" --arg slideId "$slide" --arg shapeId "$shape" \
+    --arg find "$find" --arg replace "$repl" --arg text "$text" --arg afterSlideId "$after" \
+    --arg layoutSlideId "$layout" --argjson first "$first" --argjson all "$all" --arg out "$outwin" --arg corrupt "$corrupt" \
+    '{verb:$verb,deck:$deck,slideId:$slideId,shapeId:$shapeId,find:$find,replace:$replace,text:$text,
+      afterSlideId:$afterSlideId,layoutSlideId:$layoutSlideId,first:$first,all:$all,out:$out,testCorrupt:$corrupt}' |
+    "$here/ps-run" - "$here/pptlive.ps1" "$here/verbs/$verb.ps1"
+}
+if [[ -z $outdir ]]; then run
+else
+  slides=$(run)
+  jq -e 'type == "array"' <<<"$slides" >/dev/null 2>&1 || { echo "pptlive: export printed no slide list; nothing was created" >&2; exit 1; }
+  ids=$(jq -r '.[].slideId' <<<"$slides")
+  for id in $ids; do
+    [[ -s $tmp/slide-$id.png ]] || { echo "pptlive: no PNG for slide $id; nothing was created" >&2; exit 1; }
+  done
+  # The result is built before the rename, so nothing can fail once --out-dir exists.
+  parentwin=$(wslpath -w "$parent")
+  result=$(jq -c --arg dir "$parentwin\\${outdir##*/}" \
+    'map({index, slideId, exported: "\($dir)\\slide-\(.slideId).png"})' <<<"$slides")
+  # -n: never replace a directory someone created at --out-dir while PowerPoint was exporting.
+  mv -nT -- "$tmp" "$outdir"
+  [[ ! -e $tmp ]] || { echo "pptlive: $outdir appeared during the export; nothing was moved into it" >&2; exit 1; }
+  printf '%s\n' "$result"
+fi
 if [[ -n $out ]]; then
   [[ -s $tmp ]] || { echo "pptlive: nothing was written for --out; $out is unchanged" >&2; exit 1; }
   mv -fT -- "$tmp" "$out"

@@ -24,15 +24,21 @@ else
   esac
   pwsh_cmd=(docker run --rm -i --init "$image" pwsh)   # --init: a timeout's TERM reaches pwsh
 fi
-# The stub saves argv (NUL-separated) and stdin of its last call; STUB_RECORD_ONLY=1 skips PowerShell.
+# The stub saves argv (NUL-separated) and stdin of its last call; STUB_RECORD_ONLY=1 skips PowerShell,
+# printing STUB_STDOUT and writing a file named STUB_WRITE into the directory the JSON's `out` names.
 mkdir "$work/bin"
 { echo '#!/usr/bin/env bash'
   # Its own copy of stdin, so concurrent runs do not read each other's.
   echo "printf '%s\0' \"\$@\" > '$work/argv'; cat > '$work/stdin.'\$\$; cp '$work/stdin.'\$\$ '$work/stdin'"
-  echo '[[ ${STUB_RECORD_ONLY:-} == 1 ]] && exit 0'
+  echo "if [[ \${STUB_RECORD_ONLY:-} == 1 ]]; then"
+  echo "  [[ -n \${STUB_WRITE:-} ]] && printf png > \"\$(sed -n 2p '$work/stdin' | base64 -d | jq -r .out)/\$STUB_WRITE\""
+  echo "  printf '%s' \"\${STUB_STDOUT:-}\"; exit 0"
+  echo "fi"
   printf '%q ' "${pwsh_cmd[@]}"; echo "\"\$@\" < '$work/stdin.'\$\$"
 } > "$work/bin/powershell.exe"
 chmod +x "$work/bin/powershell.exe"
+# wslpath stub (the real one exists only in WSL): Linux paths stand in for Windows ones.
+printf '#!/usr/bin/env bash\nprintf "%%s\\n" "${@: -1}"\n' > "$work/bin/wslpath"; chmod +x "$work/bin/wslpath"
 export PATH="$work/bin:$PATH"
 
 # Calls that give ps-run no stdin close it, so a ps-run that stops piping fails here instead of hanging.
@@ -82,6 +88,25 @@ check "pptlive strips only one trailing LF and keeps a lone trailing CR" $?
 rm -f "$work/stdin"; printf 'ab\0cd' > "$work/nul"; printf 'x' > "$work/x"
 "$here/pptlive" read --deck d --find-file "$work/nul" --replace-file "$work/x" </dev/null 2>/dev/null; rc=$?
 [[ $rc -eq 1 && ! -e $work/stdin ]]; check "pptlive refuses a text file with a NUL byte" $?
+
+# --all and --out-dir: the checks before PowerShell starts, and how export --all publishes its directory.
+sentall() { sed -n 2p "$work/stdin" | base64 -d | jq -e '.all == true' >/dev/null; }
+"$here/pptlive" read --deck d --all </dev/null; rc=$?
+[[ $rc -eq 0 ]] && sentall; check "pptlive read --all sends all:true" $?
+rm -f "$work/stdin"; "$here/pptlive" read --deck d --all --slide-id 3 </dev/null 2>/dev/null; rc=$?
+[[ $rc -eq 1 && ! -e $work/stdin ]]; check "pptlive refuses --all with --slide-id before starting PowerShell" $?
+mkdir "$work/full"; printf keep > "$work/full/x"
+"$here/pptlive" export --deck d --all --out-dir "$work/full" </dev/null 2>/dev/null; rc=$?
+[[ $rc -eq 1 && ! -e $work/stdin && $(ls "$work/full") == x ]]; check "export --all refuses an existing directory, leaving it as it was" $?
+staged() { find "$work" -maxdepth 1 -name '.pptlive.*' | grep -q .; }
+two='[{"index":1,"slideId":256},{"index":2,"slideId":257}]'
+STUB_STDOUT=$two STUB_WRITE=slide-256.png "$here/pptlive" export --deck d --all --out-dir "$work/pngs" </dev/null 2>/dev/null; rc=$?
+[[ $rc -eq 1 && -e $work/stdin && ! -e $work/pngs ]] && sentall && ! staged
+check "export --all with a slide's PNG missing fails, creating no directory and leaving no staging" $?
+out=$(STUB_STDOUT=${two%%,\{*}] STUB_WRITE=slide-256.png "$here/pptlive" export --deck d --all --out-dir "$work/pngs" </dev/null); rc=$?
+[[ $rc -eq 0 && -s $work/pngs/slide-256.png ]] && ! staged &&
+  jq -e --arg p "$work\\pngs\\slide-256.png" '. == [{index:1,slideId:256,exported:$p}]' <<<"$out" >/dev/null
+check "export --all moves its PNGs into a new directory and lists them" $?
 unset STUB_RECORD_ONLY
 
 out=$("$here/ps-run" - "$echo_body" <<<"$big_json"); rc=$?

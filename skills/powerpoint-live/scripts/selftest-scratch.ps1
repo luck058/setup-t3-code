@@ -37,16 +37,25 @@ if ($a.action -eq 'setup') {
   $hover = $tr.Characters(18, 5).ActionSettings(2)   # mouse-over on "Delta"
   $hover.Action = 7                                  # ppActionHyperlink
   $hover.Hyperlink.Address = 'https://example.org/'
+  # Distinct channels, so read's RRGGBB shows the byte order: COM's integer has red in the low byte.
+  $box.Fill.Visible = -1; $box.Fill.Solid(); $box.Fill.ForeColor.RGB = 0x563412   # reads 123456
+  $box.Line.Visible = -1; $box.Line.ForeColor.RGB = 0x00FF00                      # reads 00FF00
+  $box.TextFrame.MarginLeft = 11
   $two = $slide.Shapes.AddTextbox(1, 50, 150, 600, 60)
   $two.TextFrame.TextRange.Text = "Alpha`rBeta"
   $two.TextFrame.TextRange.Characters(7, 4).ActionSettings(2).Action = 1   # mouse-over Next Slide on "Beta"
   $empty = $slide.Shapes.AddTextbox(1, 50, 250, 600, 60)
+  # A fill and line that cannot be seen, which read reports as null.
+  $empty.Fill.Visible = -1; $empty.Fill.Solid(); $empty.Fill.Transparency = 1
+  $empty.Line.Visible = -1; $empty.Line.Transparency = 1
   $edge = $slide.Shapes.AddTextbox(1, 50, 350, 600, 60)
   $edge.TextFrame.TextRange.Text = 'banana xy'
   $edge.TextFrame.TextRange.Characters(8, 1).Font.BaselineOffset = 0.3
   $edge.TextFrame.TextRange.Characters(9, 1).Font.BaselineOffset = 0.2
   # Title and Content, unlike the Blank slides around it, so add's layout choice shows.
   $slide2 = $p.Slides.AddSlide(2, $p.SlideMaster.CustomLayouts(2))
+  # Its title placeholder stays empty, so read's title falls back to this box's first non-blank line.
+  $slide2.Shapes.AddTextbox(1, 50, 300, 600, 60).TextFrame.TextRange.Text = "`rSecond`rmore"
   $slide3 = $p.Slides.AddSlide(3, $p.SlideMaster.CustomLayouts(7))
   $line = $slide3.Shapes.AddLine(50, 50, 300, 50)   # a shape with no text frame
   # A comment with a reply already on the slide, as on a reviewed deck. A failure is reported, not
