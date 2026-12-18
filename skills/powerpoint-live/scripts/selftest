@@ -71,9 +71,9 @@ rep Tail Sa "$token.pptx" "$box" "--test-corrupt race"
 rep Sail Tail
 rep Tail $'a\nb'; [[ $rc -eq 4 && $(text) == "$orig" ]]; check "replacement with a line break refused" $?
 rep Gamma Gamm; [[ $rc -eq 4 && $(text) == "$orig" ]]; check "edit inside a hyperlink refused" $?
-# A mouse-over link does not change the text's look, so PowerPoint may keep "Delta" in a longer run.
+# read reports a missing link as null.
 out=$("$P" read --deck "$token.pptx" --slide-id "$sid" 2>&1 | jq -c ".shapes[]|select(.id==$box)|.runs|map({text,link,hoverLink})" 2>&1); rc=$?
-jq -e 'map(select((.text|contains("Delta")) and .hoverLink=="https://example.org/" and .link==""))|length==1' <<<"$out" >/dev/null
+jq -e 'map(select(.text=="Delta" and .hoverLink=="https://example.org/" and (.link // "")==""))|length==1' <<<"$out" >/dev/null
 check "read shows a mouse-over link apart from the click link" $?
 rep Delta Delt; [[ $rc -eq 4 && $out == *hyperlink* && $(text) == "$orig" ]]; check "edit inside a mouse-over hyperlink refused" $?
 rep Beta Bet "$token.pptx" "$two"; [[ $rc -eq 4 && $out == *action* ]]; check "edit inside a mouse-over Next Slide action refused" $?
