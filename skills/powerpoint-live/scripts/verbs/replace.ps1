@@ -64,5 +64,5 @@ try {
     } catch { $reverted = "revert failed: $($_.Exception.Message)" }
     Fail 5 "post-check failed: text was '$got', expected '$expected'. $reverted; text is now '$($shape.TextFrame.TextRange.Text)' (original '$before'). Inspect the slide."
   }
-  [ordered]@{ before = $before; after = $tr.Text; runsBefore = $runsBefore; runsAfter = (Get-Runs $shape) } | ConvertTo-Json -Depth 8
+  [ordered]@{ before = $before; after = $tr.Text; runsBefore = $runsBefore; runsAfter = (Get-Runs $shape) } | ConvertTo-Json -Depth 8 -Compress
 } catch { Fail 1 "unexpected error: $($_.Exception.Message)" }

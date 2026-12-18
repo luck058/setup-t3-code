@@ -9,18 +9,22 @@ $root = Join-Path $env:TEMP $a.token
 # be an 8.3 path that PowerPoint expands, so the folder path cannot be matched).
 $owned = Join-Path $root 'owned.txt'
 
+# Closes this run's decks and deletes its folder; returns how many of its decks are still open.
 function Close-Selftest {
-  if (Test-Path $owned) {
-    $names = @(Get-Content -Encoding UTF8 $owned)
-    foreach ($p in @($app.Presentations)) { if ($names -contains $p.FullName) { $p.Saved = -1; $p.Close() } }
-  }
+  $names = if (Test-Path $owned) { @(Get-Content -Encoding UTF8 $owned) } else { @() }
+  foreach ($p in @($app.Presentations)) { if ($names -contains $p.FullName) { $p.Saved = -1; $p.Close() } }
+  $left = @($app.Presentations | Where-Object { $names -contains $_.FullName }).Count
   if (Test-Path $root) { Remove-Item -Recurse -Force $root }
+  $left
 }
 
 if ($a.action -eq 'setup') {
   New-Item -ItemType Directory $root | Out-Null
-  $before = $app.Presentations.Count
   $p = $app.Presentations.Add(0)
+  # Saved and recorded before it is built, so teardown closes it even if building fails or times out.
+  $main = Join-Path $root ($a.token + '.pptx')
+  $p.SaveAs($main)
+  Add-Content -Encoding UTF8 $owned $p.FullName
   $slide = $p.Slides.AddSlide(1, $p.SlideMaster.CustomLayouts(7))
   $box = $slide.Shapes.AddTextbox(1, 50, 50, 600, 60)
   $emoji = [char]::ConvertFromUtf32(0x1F600)
@@ -52,18 +56,15 @@ if ($a.action -eq 'setup') {
     $c = $slide.Comments.Add(10, 10, 'Selftest', 'ST', 'seeded')
     $null = $c.Replies.Add(10, 10, 'Selftest', 'ST', 'seeded reply')
   } catch { $seedError = $_.Exception.Message }
-  $main = Join-Path $root ($a.token + '.pptx')
-  $p.SaveAs($main)
-  Add-Content -Encoding UTF8 $owned $p.FullName
+  $p.Save()
   $ro = Join-Path $root ($a.token + '-ro.pptx')
   $p.SaveCopyAs($ro)
   $rop = $app.Presentations.Open($ro, -1, 0, 0)
   Add-Content -Encoding UTF8 $owned $rop.FullName
   [ordered]@{ slideId = $slide.SlideID; shapeId = $box.Id; twoParagraphShapeId = $two.Id; emptyShapeId = $empty.Id
               edgeShapeId = $edge.Id; slide2Id = $slide2.SlideID; slide3Id = $slide3.SlideID
-              titleShapeId = $slide2.Shapes.Title.Id; lineShapeId = $line.Id; seedError = $seedError
-              presentationsBefore = $before } | ConvertTo-Json
+              titleShapeId = $slide2.Shapes.Title.Id; lineShapeId = $line.Id; seedError = $seedError } | ConvertTo-Json
 } elseif ($a.action -eq 'teardown') {
-  Close-Selftest
-  [ordered]@{ presentationsAfter = $app.Presentations.Count; rootExists = (Test-Path $root) } | ConvertTo-Json
+  $left = Close-Selftest
+  [ordered]@{ ownedOpen = $left; rootExists = (Test-Path $root) } | ConvertTo-Json
 }

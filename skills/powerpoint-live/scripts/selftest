@@ -1,29 +1,62 @@
 #!/usr/bin/env bash
-# Usage: selftest
+# Usage: selftest [--cached]
 # Runs pptlive's verbs and guards on a throwaway blank deck (and a read-only copy of it) built in
 # the running PowerPoint, then closes and deletes them. No other open deck is read or changed.
-# Prints PASS/FAIL per case; exits 1 if any case fails.
+# Prints PASS/FAIL per case, then every failure again with its detail; exits 1 if any case fails or the
+# run stops early.
+# A full pass is recorded against a hash of the scripts; --cached skips the run if that hash still matches.
 set -uo pipefail
+# Ignore SIGPIPE so `selftest | head` cannot kill the run before teardown closes its decks.
+trap '' PIPE
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 P="$here/pptlive"
+cache=${XDG_CACHE_HOME:-$HOME/.cache}/pptlive/selftest-pass
+hash=$(cd "$here" && find . -type f -print0 | sort -z | xargs -0 sha256sum | sha256sum | cut -d' ' -f1)
+case ${1:-} in
+  '') ;;
+  --cached)
+    if [[ -r $cache && $(head -1 "$cache") == "$hash" ]]; then
+      echo "selftest: passed on $(sed -n 2p "$cache") with these scripts; skipped (run without --cached to force)"; exit 0
+    fi;;
+  *) echo "usage: selftest [--cached]" >&2; exit 1;;
+esac
 token=pptlive-selftest-$RANDOM$RANDOM
-work=$(mktemp -d); fails=0; passes=0
+work=$(mktemp -d); fails=0; passes=0; failures=(); completed=0
 
-check() { # check <name> <condition result: 0=pass>
+# check <name> <condition result: 0=pass>. A failure shows the rc and out its own case set, if any;
+# both are cleared after every check so the next case cannot show stale ones.
+check() {
   if [[ $2 -eq 0 ]]; then echo "PASS $1"; passes=$((passes+1))
-  else echo "FAIL $1"; echo "     last rc=${rc:-?} output: $(head -c 300 <<<"${out:-}" | tr '\n' ' ')"; fails=$((fails+1)); fi
+  else
+    local detail="(no output captured)"
+    [[ -v rc || -v out ]] && detail="rc=${rc:-?} output: $(head -c 300 <<<"${out:-}" | tr '\n' ' ')"
+    echo "FAIL $1"; echo "     $detail"; failures+=("FAIL $1"$'\n'"     $detail"); fails=$((fails+1))
+  fi
+  unset rc out
+  return $(( $2 ? 1 : 0 ))
 }
 teardown() {
-  local t; t=$("$here/ps-run" "{\"action\":\"teardown\",\"token\":\"$token\"}" "$here/selftest-scratch.ps1")
-  echo "teardown: $t" | tr -d '\n '; echo
-  jq -e '.rootExists == false and .presentationsAfter == '"${before:-0}" <<<"$t" >/dev/null 2>&1
-  check "teardown leaves no selftest files and the original open-deck count" $?
+  out=$("$here/ps-run" "{\"action\":\"teardown\",\"token\":\"$token\"}" "$here/selftest-scratch.ps1" 2>&1); rc=$?
+  jq -e '.ownedOpen == 0 and .rootExists == false' <<<"$out" >/dev/null 2>&1
+  check "teardown closes this run's decks and leaves no selftest files" $?
   rm -rf "$work"
 }
-trap 'teardown; echo "$passes passed, $fails failed"; exit $(( fails ? 1 : 0 ))' EXIT
+finish() {
+  teardown
+  if (( fails )); then echo "Failures:"; printf '%s\n' "${failures[@]}"; fi
+  echo "$passes passed, $fails failed"
+  # Only a run that reached its last case passes (an interrupted run may have no failures yet).
+  (( completed )) || { echo "selftest stopped before its last case"; exit 1; }
+  (( fails )) && exit 1
+  mkdir -p "$(dirname "$cache")" && printf '%s\n%s\n' "$hash" "$(date -Is)" > "$cache.$$" && mv -f "$cache.$$" "$cache"
+  exit 0
+}
+trap finish EXIT
 
-setup=$("$here/ps-run" "{\"action\":\"setup\",\"token\":\"$token\"}" "$here/selftest-scratch.ps1") || { echo "$setup"; echo "setup failed"; fails=1; exit 1; }
-sid=$(jq -r .slideId <<<"$setup"); box=$(jq -r .shapeId <<<"$setup"); before=$(jq -r .presentationsBefore <<<"$setup")
+out=$("$here/ps-run" "{\"action\":\"setup\",\"token\":\"$token\"}" "$here/selftest-scratch.ps1" 2>&1); rc=$?
+setup=$out
+[[ $rc -eq 0 ]] && jq -e .slideId <<<"$setup" >/dev/null 2>&1; check "setup builds the scratch decks" $? || exit 1
+sid=$(jq -r .slideId <<<"$setup"); box=$(jq -r .shapeId <<<"$setup")
 two=$(jq -r .twoParagraphShapeId <<<"$setup"); empty=$(jq -r .emptyShapeId <<<"$setup"); edge=$(jq -r .edgeShapeId <<<"$setup")
 s2=$(jq -r .slide2Id <<<"$setup"); s3=$(jq -r .slide3Id <<<"$setup"); title=$(jq -r .titleShapeId <<<"$setup"); line=$(jq -r .lineShapeId <<<"$setup")
 seedError=$(jq -r '.seedError // empty' <<<"$setup")
@@ -39,18 +72,19 @@ orig=$(text)
 out=$("$P" list --deck "$token.pptx" 2>&1); rc=$?
 [[ $rc -eq 0 ]] && jq -e '.readOnly == false and .saved == true' <<<"$out" >/dev/null; check "list finds the deck, not read-only, saved" $?
 
-"$P" read --deck "$token.pptx" >/dev/null 2>&1; "$P" read --deck "$token.pptx" --slide-id "$sid" >/dev/null 2>&1
-"$P" export --deck "$token.pptx" --slide-id "$sid" --out "$work/first.png" >/dev/null 2>&1
-out=$("$P" list --deck "$token.pptx" 2>&1)
-jq -e '.saved == true' <<<"$out" >/dev/null && [[ $(text) == "$orig" ]]; check "read and export leave the deck saved and unchanged" $?
+quiet() { out=$("$P" "$@" 2>&1 >/dev/null); rc=$?; return $rc; }   # keeps only messages, with their status
+quiet read --deck "$token.pptx" && quiet read --deck "$token.pptx" --slide-id "$sid" &&
+  quiet export --deck "$token.pptx" --slide-id "$sid" --out "$work/first.png" &&
+  { out=$("$P" list --deck "$token.pptx" 2>&1); rc=$?; [[ $rc -eq 0 ]]; } &&
+  jq -e '.saved == true' <<<"$out" >/dev/null && [[ $(text) == "$orig" ]]; check "read and export succeed and leave the deck saved and unchanged" $?
 
 out=$("$P" read --deck "$token.pptx" 2>&1); rc=$?
 [[ $rc -eq 0 ]] && jq -e 'type=="array" and length==3 and (.[0]|has("slideId"))' <<<"$out" >/dev/null; check "read without a slide id returns a flat list of slide titles" $?
 
 want='Tàil – ’q’ $x `t "z" 😀'
-rep Tail "$want"
+rep Tail "$want"; replaced=$out
 [[ $rc -eq 0 && $(text) == "Alpha Beta Gamma Delta 😀 $want" ]]; check "replace after an emoji, with non-ASCII, quotes, \$ and backtick, is byte-exact" $?
-jq -j .after <<<"$out" | cmp -s - <(printf '%s' "Alpha Beta Gamma Delta 😀 $want"); check "replace output reaches WSL as the same UTF-8 bytes" $?
+jq -j .after <<<"$replaced" | cmp -s - <(printf '%s' "Alpha Beta Gamma Delta 😀 $want"); check "replace output reaches WSL as the same UTF-8 bytes" $?
 rep "$want" Tail; [[ $rc -eq 0 && $(text) == "$orig" ]]; check "replace can be reverted exactly" $?
 
 rep Beta Bé
@@ -194,3 +228,4 @@ printf 'keep-bytes' > "$work/keep.png"
 [[ $rc -eq 3 && $(cat "$work/keep.png") == keep-bytes && -z $(find "$work" -name '.pptlive.*') ]]
 check "failed export leaves an existing file and no temporary file" $?
 [[ $(text) == "$orig" ]]; check "deck text is as it started" $?
+completed=1

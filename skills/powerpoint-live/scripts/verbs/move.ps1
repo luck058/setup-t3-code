@@ -23,5 +23,5 @@ try {
   if (($report.orderAfter -join ',') -ne ($expected -join ',')) {
     Fail 5 "slide order after the move is not the expected $($expected -join ','); not reverted, inspect the deck. $($report | ConvertTo-Json -Compress)"
   }
-  $report | ConvertTo-Json
+  $report | ConvertTo-Json -Compress
 } catch { Fail 1 "unexpected error: $($_.Exception.Message)" }

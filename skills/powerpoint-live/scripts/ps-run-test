@@ -22,14 +22,15 @@ else
     aarch64|arm64) image=mcr.microsoft.com/powershell:7.4-mariner-2.0-arm64;;
     *) echo "no pwsh and no PowerShell image for $(uname -m)" >&2; fails=1; exit 1;;
   esac
-  pwsh_cmd=(docker run --rm -i "$image" pwsh)
+  pwsh_cmd=(docker run --rm -i --init "$image" pwsh)   # --init: a timeout's TERM reaches pwsh
 fi
 # The stub saves argv (NUL-separated) and stdin of its last call; STUB_RECORD_ONLY=1 skips PowerShell.
 mkdir "$work/bin"
 { echo '#!/usr/bin/env bash'
-  echo "printf '%s\0' \"\$@\" > '$work/argv'; cat > '$work/stdin'"
+  # Its own copy of stdin, so concurrent runs do not read each other's.
+  echo "printf '%s\0' \"\$@\" > '$work/argv'; cat > '$work/stdin.'\$\$; cp '$work/stdin.'\$\$ '$work/stdin'"
   echo '[[ ${STUB_RECORD_ONLY:-} == 1 ]] && exit 0'
-  printf '%q ' "${pwsh_cmd[@]}"; echo "\"\$@\" < '$work/stdin'"
+  printf '%q ' "${pwsh_cmd[@]}"; echo "\"\$@\" < '$work/stdin.'\$\$"
 } > "$work/bin/powershell.exe"
 chmod +x "$work/bin/powershell.exe"
 export PATH="$work/bin:$PATH"
@@ -54,8 +55,18 @@ export STUB_RECORD_ONLY=1
 rm -f "$work/argv"; "$here/ps-run" '{}' "$small" </dev/null; cp "$work/argv" "$work/argv1"
 rm -f "$work/argv"; "$here/ps-run" '{}' "$large" </dev/null; cp "$work/argv" "$work/argv2"
 rm -f "$work/argv"; "$here/ps-run" - "$small" <<<"$big_json"; cp "$work/argv" "$work/argv3"
-cmp -s "$work/argv1" "$work/argv2" && cmp -s "$work/argv1" "$work/argv3"
-check "the command line is the same for small and large bodies and arguments" $?
+# argv with the launcher decoded and its random tag line dropped; the tag itself goes to <file>.tag.
+untag() {
+  tr '\0' '\n' <"$1" | while IFS= read -r arg; do
+    if [[ $arg == -* || $arg == powershell.exe || $arg == Text ]]; then echo "$arg"
+    else base64 -d <<<"$arg" | iconv -f UTF-16LE -t UTF-8 | tee >(sed -n 's/^# ps-run tag //p' >"$1.tag") | sed '/^# ps-run tag /d'; fi
+  done
+}
+for i in 1 2 3; do untag "$work/argv$i" > "$work/plain$i"; done
+cmp -s "$work/plain1" "$work/plain2" && cmp -s "$work/plain1" "$work/plain3" && [[ $(wc -c <"$work/argv1") -eq $(wc -c <"$work/argv2") ]]
+check "the command line is the same for small and large bodies and arguments, apart from the run's tag" $?
+[[ $(cat "$work/argv1.tag") =~ ^[0-9a-f]{32}$ && $(cat "$work/argv1.tag") != $(cat "$work/argv2.tag") ]]
+check "each run's launcher carries its own random tag" $?
 
 sent() { # sent <find> <replace>: whether the JSON pptlive last sent carries exactly these texts
   sed -n 2p "$work/stdin" | base64 -d | jq -e --arg f "$1" --arg r "$2" '.find == $f and .replace == $r' >/dev/null
@@ -79,5 +90,26 @@ out=$("$here/ps-run" - "$echo_body" <<<"$big_json"); rc=$?
 streams="$work/streams.ps1"
 printf '%s\n' '[Console]::Out.Write("out1`r`n"); [Console]::Out.Flush()' '[Console]::Error.Write("err1`r`n")' 'exit 4' > "$streams"
 "$here/ps-run" '{}' "$streams" </dev/null >"$work/o" 2>"$work/e"; rc=$?
-[[ $rc -eq 4 && $(od -An -c "$work/o" | tr -s ' ') == ' o u t 1 \n e r r 1 \n' && ! -s $work/e ]]
-check "exit code passes through; stdout and stderr merge on stdout without CR" $?
+[[ $rc -eq 4 && $(od -An -c "$work/o" | tr -s ' ') == ' o u t 1 \n' && $(od -An -c "$work/e" | tr -s ' ') == ' e r r 1 \n' ]]
+check "exit code passes through; stdout and stderr stay apart, without CR" $?
+
+PS_RUN_TIMEOUT=0 "$here/ps-run" '{}' "$small" </dev/null 2>"$work/e"; rc=$?
+[[ $rc -eq 1 && $(cat "$work/e") == *PS_RUN_TIMEOUT* ]]; check "a bad PS_RUN_TIMEOUT is refused" $?
+
+# Timeouts. Where powershell.exe is real, a second run with a longer limit must survive the first's
+# cleanup, and the timed-out run's own process must be gone.
+sleeper="$work/sleep.ps1"   # names its own process on stderr, so the test can check it independently
+printf '[Console]::Error.WriteLine("pid $PID"); [Console]::Error.Flush()\nStart-Sleep -Seconds 60\n"not reached"\n' > "$sleeper"
+napper="$work/nap.ps1"; printf 'Start-Sleep -Seconds 20\n"woke"\n' > "$napper"
+[[ -n $real ]] && { PS_RUN_TIMEOUT=90 "$here/ps-run" '{}' "$napper" </dev/null >"$work/nap.out" 2>&1; echo $? >"$work/nap.rc"; } &
+started=$SECONDS
+PS_RUN_TIMEOUT=5 "$here/ps-run" '{}' "$sleeper" </dev/null >"$work/o" 2>"$work/e"; rc=$?
+[[ $rc -eq 124 && ! -s $work/o && $(cat "$work/e") == *"timed out after 5 s"* && $((SECONDS - started)) -lt 60 ]]
+check "a run past PS_RUN_TIMEOUT is stopped and exits 124 with a message on stderr" $?
+if [[ -n $real ]]; then
+  wait
+  [[ $(cat "$work/nap.rc") == 0 && $(cat "$work/nap.out") == woke ]]; check "the timeout stops only its own run" $?
+  id=$(sed -n 's/^pid \([0-9]\+\)$/\1/p' "$work/e")
+  [[ -n $id ]] && powershell.exe -NoProfile -Command "if (Get-Process -Id $id -ErrorAction SilentlyContinue) { exit 1 }" </dev/null
+  check "the timed-out process is gone (stopped, or already ended by WSL)" $?
+fi

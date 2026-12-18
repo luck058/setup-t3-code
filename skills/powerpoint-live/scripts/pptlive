@@ -57,5 +57,5 @@ jq -n --arg verb "$verb" --arg deck "$deck" --arg slideId "$slide" --arg shapeId
 if [[ -n $out ]]; then
   [[ -s $tmp ]] || { echo "pptlive: nothing was written for --out; $out is unchanged" >&2; exit 1; }
   mv -fT -- "$tmp" "$out"
-  jq -n --arg out "$(wslpath -w "$out")" '{exported:$out}'
+  jq -nc --arg out "$(wslpath -w "$out")" '{exported:$out}'
 fi

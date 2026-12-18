@@ -21,7 +21,7 @@ try {
       if ($s.Shapes.HasTitle) { $t = $s.Shapes.Title.TextFrame.TextRange.Text }
       [void]$titles.Add([ordered]@{ index = $s.SlideIndex; slideId = $s.SlideID; layout = $s.CustomLayout.Name; title = $t })
     }
-    ConvertTo-Json -InputObject $titles.ToArray()
+    ConvertTo-Json -Compress -InputObject $titles.ToArray()
   } else {
     $slide = Get-Slide $a.slideId
     $comments = New-Object System.Collections.ArrayList
@@ -34,6 +34,6 @@ try {
     }
     [ordered]@{ index = $slide.SlideIndex; slideId = $slide.SlideID; layout = $slide.CustomLayout.Name
                 animations = $slide.TimeLine.MainSequence.Count
-                comments = $comments.ToArray(); shapes = $shapes } | ConvertTo-Json -Depth 8
+                comments = $comments.ToArray(); shapes = $shapes } | ConvertTo-Json -Depth 8 -Compress
   }
 } catch { Fail 1 "unexpected error: $($_.Exception.Message)" }
