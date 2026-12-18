@@ -47,13 +47,13 @@ quotes=$(head -c 32768 /dev/zero | tr '\0' '"')
 mixed=$(for i in $(seq 1600); do printf 'é – ’q’ 😀 $x `t\\ '; done)   # about 32 KiB
 big_json=$(jq -n --arg find "$quotes" --arg replace "$mixed" '{find:$find,replace:$replace}')
 
-out=$("$here/ps-run" "$large" '{}' </dev/null 2>&1); rc=$?
+out=$("$here/ps-run" '{}' "$large" </dev/null 2>&1); rc=$?
 [[ $rc -eq 0 && $out == $'inside a multi-line block\nEND' ]]; check "a body over the old limit runs to its end" $?
 
 export STUB_RECORD_ONLY=1
-rm -f "$work/argv"; "$here/ps-run" "$small" '{}' </dev/null; cp "$work/argv" "$work/argv1"
-rm -f "$work/argv"; "$here/ps-run" "$large" '{}' </dev/null; cp "$work/argv" "$work/argv2"
-rm -f "$work/argv"; "$here/ps-run" "$small" <<<"$big_json"; cp "$work/argv" "$work/argv3"
+rm -f "$work/argv"; "$here/ps-run" '{}' "$small" </dev/null; cp "$work/argv" "$work/argv1"
+rm -f "$work/argv"; "$here/ps-run" '{}' "$large" </dev/null; cp "$work/argv" "$work/argv2"
+rm -f "$work/argv"; "$here/ps-run" - "$small" <<<"$big_json"; cp "$work/argv" "$work/argv3"
 cmp -s "$work/argv1" "$work/argv2" && cmp -s "$work/argv1" "$work/argv3"
 check "the command line is the same for small and large bodies and arguments" $?
 
@@ -73,11 +73,11 @@ rm -f "$work/stdin"; printf 'ab\0cd' > "$work/nul"; printf 'x' > "$work/x"
 [[ $rc -eq 1 && ! -e $work/stdin ]]; check "pptlive refuses a text file with a NUL byte" $?
 unset STUB_RECORD_ONLY
 
-out=$("$here/ps-run" "$echo_body" <<<"$big_json"); rc=$?
+out=$("$here/ps-run" - "$echo_body" <<<"$big_json"); rc=$?
 [[ $rc -eq 0 && $out == "$quotes|$mixed" ]]; check "32 KiB texts reach the body byte-exact" $?
 
 streams="$work/streams.ps1"
 printf '%s\n' '[Console]::Out.Write("out1`r`n"); [Console]::Out.Flush()' '[Console]::Error.Write("err1`r`n")' 'exit 4' > "$streams"
-"$here/ps-run" "$streams" '{}' </dev/null >"$work/o" 2>"$work/e"; rc=$?
+"$here/ps-run" '{}' "$streams" </dev/null >"$work/o" 2>"$work/e"; rc=$?
 [[ $rc -eq 4 && $(od -An -c "$work/o" | tr -s ' ') == ' o u t 1 \n e r r 1 \n' && ! -s $work/e ]]
 check "exit code passes through; stdout and stderr merge on stdout without CR" $?

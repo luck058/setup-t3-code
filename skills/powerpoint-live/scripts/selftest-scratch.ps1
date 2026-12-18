@@ -41,6 +41,15 @@ if ($a.action -eq 'setup') {
   $edge.TextFrame.TextRange.Text = 'banana xy'
   $edge.TextFrame.TextRange.Characters(8, 1).Font.BaselineOffset = 0.3
   $edge.TextFrame.TextRange.Characters(9, 1).Font.BaselineOffset = 0.2
+  $slide2 = $p.Slides.AddSlide(2, $p.SlideMaster.CustomLayouts(7))
+  $slide3 = $p.Slides.AddSlide(3, $p.SlideMaster.CustomLayouts(7))
+  # A comment with a reply already on the slide, as on a reviewed deck. A failure is reported, not
+  # thrown, so the other cases still run.
+  $seedError = $null
+  try {
+    $c = $slide.Comments.Add(10, 10, 'Selftest', 'ST', 'seeded')
+    $null = $c.Replies.Add(10, 10, 'Selftest', 'ST', 'seeded reply')
+  } catch { $seedError = $_.Exception.Message }
   $main = Join-Path $root ($a.token + '.pptx')
   $p.SaveAs($main)
   Add-Content -Encoding UTF8 $owned $p.FullName
@@ -49,7 +58,8 @@ if ($a.action -eq 'setup') {
   $rop = $app.Presentations.Open($ro, -1, 0, 0)
   Add-Content -Encoding UTF8 $owned $rop.FullName
   [ordered]@{ slideId = $slide.SlideID; shapeId = $box.Id; twoParagraphShapeId = $two.Id; emptyShapeId = $empty.Id
-              edgeShapeId = $edge.Id; presentationsBefore = $before } | ConvertTo-Json
+              edgeShapeId = $edge.Id; slide2Id = $slide2.SlideID; slide3Id = $slide3.SlideID; seedError = $seedError
+              presentationsBefore = $before } | ConvertTo-Json
 } elseif ($a.action -eq 'teardown') {
   Close-Selftest
   [ordered]@{ presentationsAfter = $app.Presentations.Count; rootExists = (Test-Path $root) } | ConvertTo-Json

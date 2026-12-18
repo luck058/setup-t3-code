@@ -1,25 +1,29 @@
 #!/usr/bin/env bash
-# Usage: pptlive <list|read|export|replace> --deck <filter> [--slide-id N] [--shape-id N]
-#        [--find-file F] [--replace-file F] [--out PNG] [--test-corrupt postcheck|race (selftest only)]
-# Find and replace text come from UTF-8 files so shell quoting and encoding cannot corrupt them.
+# Usage: pptlive <list|read|export|replace|move|comment> --deck <filter> [--slide-id N] [--shape-id N]
+#        [--find-file F] [--replace-file F] [--text-file F] [--after-slide-id N | --first] [--out PNG]
+#        [--test-corrupt postcheck|race (selftest only)]
+# Find, replacement and comment text come from UTF-8 files so shell quoting and encoding cannot corrupt them.
 # Exit codes: 2 cannot attach, 3 deck/slide/shape not found or ambiguous, 4 refused by a guard,
 # 5 text after the edit not as expected, 1 other.
 set -euo pipefail
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 verb=${1:?verb}; shift
-deck=; slide=; shape=; findf=; replf=; out=; corrupt=
+deck=; slide=; shape=; findf=; replf=; textf=; after=; first=false; out=; corrupt=
 while [[ $# -gt 0 ]]; do
-  [[ $# -ge 2 ]] || { echo "option $1 needs a value" >&2; exit 1; }
+  [[ $1 == --first ]] && { first=true; shift; continue; }
+  # An empty value would read as an absent option further on.
+  [[ $# -ge 2 && -n $2 ]] || { echo "option $1 needs a value" >&2; exit 1; }
   case $1 in
     --deck) deck=$2;; --slide-id) slide=$2;; --shape-id) shape=$2;;
-    --find-file) findf=$2;; --replace-file) replf=$2;; --out) out=$2;; --test-corrupt) corrupt=$2;;
+    --find-file) findf=$2;; --replace-file) replf=$2;; --text-file) textf=$2;;
+    --after-slide-id) after=$2;; --out) out=$2;; --test-corrupt) corrupt=$2;;
     *) echo "unknown option $1" >&2; exit 1;;
   esac
   shift 2
 done
 
-# Sets variable $2 to file $1's text without a leading BOM or one trailing LF or CRLF; other line
-# breaks stay so the guards see them. Refuses a NUL byte, which the shell would drop silently.
+# Sets variable $2 to file $1's text without a leading BOM or one final line ending (LF or CRLF);
+# other line breaks stay so the guards see them. Refuses a NUL byte, which the shell would drop silently.
 read_text() {
   [[ $(tr -d '\0' <"$1" | wc -c) -eq $(wc -c <"$1") ]] || { echo "pptlive: $1 contains a NUL byte" >&2; exit 1; }
   local -n into=$2
@@ -28,9 +32,10 @@ read_text() {
   if [[ $t == *$'\r\n' ]]; then t=${t%$'\r\n'}; else t=${t%$'\n'}; fi
   into=$t
 }
-find=; repl=; outwin=; tmp=
+find=; repl=; text=; outwin=; tmp=
 [[ -n $findf ]] && read_text "$findf" find
 [[ -n $replf ]] && read_text "$replf" repl
+[[ -n $textf ]] && read_text "$textf" text
 # Export to a new hidden file next to --out (following a symlink to its target) and move it into
 # place only on success, so a failure never touches an existing --out.
 if [[ -n $out ]]; then
@@ -41,11 +46,14 @@ if [[ -n $out ]]; then
   outwin=$(wslpath -w "$tmp")
 fi
 
+[[ $verb =~ ^[a-z]+$ && -f $here/verbs/$verb.ps1 ]] || { echo "pptlive: unknown verb '$verb'" >&2; exit 1; }
 # The JSON goes to ps-run on stdin: as an argument, escaped text could pass Linux's 128 KiB per-argument cap.
 jq -n --arg verb "$verb" --arg deck "$deck" --arg slideId "$slide" --arg shapeId "$shape" \
-  --arg find "$find" --arg replace "$repl" --arg out "$outwin" --arg corrupt "$corrupt" \
-  '{verb:$verb,deck:$deck,slideId:$slideId,shapeId:$shapeId,find:$find,replace:$replace,out:$out,testCorrupt:$corrupt}' |
-  "$here/ps-run" "$here/pptlive.ps1"
+  --arg find "$find" --arg replace "$repl" --arg text "$text" --arg afterSlideId "$after" --argjson first "$first" \
+  --arg out "$outwin" --arg corrupt "$corrupt" \
+  '{verb:$verb,deck:$deck,slideId:$slideId,shapeId:$shapeId,find:$find,replace:$replace,text:$text,
+    afterSlideId:$afterSlideId,first:$first,out:$out,testCorrupt:$corrupt}' |
+  "$here/ps-run" - "$here/pptlive.ps1" "$here/verbs/$verb.ps1"
 if [[ -n $out ]]; then
   [[ -s $tmp ]] || { echo "pptlive: nothing was written for --out; $out is unchanged" >&2; exit 1; }
   mv -fT -- "$tmp" "$out"

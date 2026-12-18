@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
-# Usage: ps-run <body.ps1> [json-args]    (without json-args, the JSON is read from stdin)
-# Runs a PowerShell 5.1 script on the Windows side with $ARGS_B64 set to the base64 of the JSON.
+# Usage: ps-run <json-args | -> <body.ps1>...    (- reads the JSON from stdin)
+# Runs the bodies, joined in order, as one PowerShell 5.1 script on the Windows side with $ARGS_B64
+# set to the base64 of the JSON.
 # -File is blocked by the default execution policy, and `-Command -` runs stdin statement by statement,
 # silently stopping after the first multi-line block. So -EncodedCommand carries only a fixed launcher,
-# and the body and the JSON follow on stdin as one base64 line each: the command line, which Windows caps
-# at about 32,000 characters, stays the same length however large either grows.
+# and the script and the JSON follow on stdin as one base64 line each: the command line, which Windows
+# caps at about 32,000 characters, stays the same length however large either grows.
 set -euo pipefail
-body=${1:?body.ps1}
+json=${1:?json}; shift; (( $# )) || { echo "ps-run: no body.ps1 given" >&2; exit 1; }
 read -r -d '' launcher <<'PS' || true
 $ProgressPreference = 'SilentlyContinue'
 if ($ExecutionContext.SessionState.LanguageMode -ne 'FullLanguage') {
@@ -17,6 +18,6 @@ $psRunInput = @($input); $ARGS_B64 = $psRunInput[1]
 PS
 encoded=$(printf '%s' "$launcher" | iconv -f UTF-8 -t UTF-16LE | base64 -w0)
 {
-  base64 -w0 "$body"; echo
-  if [[ $# -ge 2 ]]; then printf '%s' "$2"; else cat; fi | base64 -w0; echo
+  for body; do cat "$body"; echo; done | base64 -w0; echo
+  if [[ $json == - ]]; then cat; else printf '%s' "$json"; fi | base64 -w0; echo
 } | powershell.exe -NoProfile -OutputFormat Text -EncodedCommand "$encoded" 2>&1 | tr -d '\r'
