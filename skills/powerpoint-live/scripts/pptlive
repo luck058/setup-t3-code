@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Usage: pptlive <list|read|export|replace|move|comment|add> --deck <filter> [--slide-id N] [--shape-id N]
+# Usage: pptlive <list|read|export|replace|move|comment|add|fill> --deck <filter> [--slide-id N] [--shape-id N]
 #        [--find-file F] [--replace-file F] [--text-file F] [--after-slide-id N | --first] [--layout-slide-id N] [--out PNG]
 #        [--test-corrupt postcheck|race (selftest only)]
-# Find, replacement and comment text come from UTF-8 files so shell quoting and encoding cannot corrupt them.
+# Find, replacement, comment and fill text come from UTF-8 files so shell quoting and encoding cannot corrupt them.
 # Exit codes: 2 cannot attach, 3 deck/slide/shape not found or ambiguous, 4 refused by a guard,
 # 5 the result is not what was expected, 1 other.
 set -euo pipefail

@@ -56,6 +56,6 @@ function Get-Shape($slide, $id) {
   if ($s.Count -ne 1) { Fail 3 "no top-level shape with Id $id on that slide" }
   $s[0]
 }
-# PowerPoint's paragraph and line breaks, plus Unicode next-line, line and paragraph separators.
-$lineBreak = '[\r\n\v\u0085\u2028\u2029]'
+# PowerPoint's paragraph and line breaks, form feed, and Unicode next-line, line and paragraph separators.
+$lineBreak = '[\r\n\v\f\u0085\u2028\u2029]'
 function Get-FormatKey($f) { "$($f.font)|$($f.size)|$($f.bold)|$($f.italic)|$($f.underline)|$($f.superscript)|$($f.subscript)|$($f.baselineOffset)|$($f.color)" }

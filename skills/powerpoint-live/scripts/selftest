@@ -25,7 +25,8 @@ trap 'teardown; echo "$passes passed, $fails failed"; exit $(( fails ? 1 : 0 ))'
 setup=$("$here/ps-run" "{\"action\":\"setup\",\"token\":\"$token\"}" "$here/selftest-scratch.ps1") || { echo "$setup"; echo "setup failed"; fails=1; exit 1; }
 sid=$(jq -r .slideId <<<"$setup"); box=$(jq -r .shapeId <<<"$setup"); before=$(jq -r .presentationsBefore <<<"$setup")
 two=$(jq -r .twoParagraphShapeId <<<"$setup"); empty=$(jq -r .emptyShapeId <<<"$setup"); edge=$(jq -r .edgeShapeId <<<"$setup")
-s2=$(jq -r .slide2Id <<<"$setup"); s3=$(jq -r .slide3Id <<<"$setup"); seedError=$(jq -r '.seedError // empty' <<<"$setup")
+s2=$(jq -r .slide2Id <<<"$setup"); s3=$(jq -r .slide3Id <<<"$setup"); title=$(jq -r .titleShapeId <<<"$setup"); line=$(jq -r .lineShapeId <<<"$setup")
+seedError=$(jq -r '.seedError // empty' <<<"$setup")
 
 text() { "$P" read --deck "$token.pptx" --slide-id "$sid" | jq -j ".shapes[] | select(.id==$box) | .text"; }
 rep() { # rep <find> <replacement> [deck] [shape id] [extra pptlive args]; leaves output in $out, status in $rc
@@ -133,6 +134,28 @@ addslide --deck "$D" --first --layout-slide-id 999999; [[ $rc -eq 3 ]]; check "a
 addslide --deck "$token-ro.pptx" --first
 [[ $rc -eq 4 && $out == *read-only* && $(order "$token-ro.pptx") == "$start" ]]; check "add on a read-only deck refused, its order unchanged" $?
 [[ $(order) == "$now" ]]; check "refused adds add no slide" $?
+
+shapetext() { "$P" read --deck "${3:-$D}" --slide-id "$1" | jq -je --argjson id "$2" '[.shapes[] | select(.id == $id)] | if length == 1 then .[0].text // "" else error("shape not found") end'; }
+isempty() { local t; t=$(shapetext "$@") && [[ -z $t ]]; }   # fails if the shape cannot be read
+fill() { # fill <text> <slide id> <shape id> [deck]; leaves output in $out, status in $rc
+  printf '%s' "$1" > "$work/t"
+  out=$("$P" fill --deck "${4:-$D}" --slide-id "$2" --shape-id "$3" --text-file "$work/t" 2>&1); rc=$?
+}
+bad=0
+for t in '' $'a\nb' $'a\xe2\x80\xa8b' $'a\fb'; do
+  fill "$t" "$sid" "$empty"; [[ $rc -eq 4 ]] && isempty "$sid" "$empty" || bad=1
+done
+[[ $bad -eq 0 ]]; check "fill refuses empty text and line breaks (LF, U+2028, form feed), leaving an empty shape empty" $?
+fill x "$s3" "$line"; [[ $rc -eq 4 && $out == *"cannot hold text"* ]]; check "fill refuses a shape with no text frame" $?
+fill x "$s2" 999999; [[ $rc -eq 3 ]]; check "fill on a missing shape refused" $?
+fill x 999999 "$title"; [[ $rc -eq 3 ]]; check "fill on a missing slide refused" $?
+fill x "$s2" "$title" "$token-ro.pptx"
+[[ $rc -eq 4 && $out == *read-only* ]] && isempty "$s2" "$title" "$token-ro.pptx"; check "fill on a read-only deck refused, its placeholder still empty" $?
+heading='Revoir l’intro – 😀 "ok" $x `t'
+fill "$heading" "$s2" "$title"
+[[ $rc -eq 0 && $(shapetext "$s2" "$title") == "$heading" ]] && jq -e --arg t "$heading" '.after == $t and (.runsAfter | map(.text) | join("")) == $t' <<<"$out" >/dev/null
+check "fill writes an empty title placeholder byte-exact and reports its runs" $?
+fill other "$s2" "$title"; [[ $rc -eq 4 && $out == *"already has text"* && $(shapetext "$s2" "$title") == "$heading" ]]; check "fill refuses a shape that has text, leaving it unchanged" $?
 
 comments() { "$P" read --deck "${2:-$D}" --slide-id "$sid" | jq -c "${1:-.comments}"; }
 cmt() { # cmt <text> [deck] [slide id] [shape id]; leaves output in $out, status in $rc
