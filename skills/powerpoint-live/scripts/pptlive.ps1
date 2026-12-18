@@ -1,8 +1,5 @@
-# Body of pptlive. Not run as a file (the execution policy blocks that): ps-run sends it with
-# $ARGS_B64 (base64 JSON arguments) prefixed.
-if ($ExecutionContext.SessionState.LanguageMode -ne 'FullLanguage') {
-  [Console]::Error.WriteLine("pptlive: PowerShell is in $($ExecutionContext.SessionState.LanguageMode) mode; COM calls are blocked"); exit 2
-}
+# Body of pptlive. Not run as a file (the execution policy blocks that): ps-run runs it with
+# $ARGS_B64 (base64 JSON arguments) set, after checking the language mode.
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
 $a = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($ARGS_B64)) | ConvertFrom-Json

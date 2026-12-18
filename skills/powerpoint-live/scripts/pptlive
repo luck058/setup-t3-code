@@ -18,15 +18,19 @@ while [[ $# -gt 0 ]]; do
   shift 2
 done
 
-# File text without a BOM, trailing newline or trailing CR; other line breaks stay so the guards see them.
+# Sets variable $2 to file $1's text without a leading BOM or one trailing LF or CRLF; other line
+# breaks stay so the guards see them. Refuses a NUL byte, which the shell would drop silently.
 read_text() {
-  local t; t=$(cat "$1")
+  [[ $(tr -d '\0' <"$1" | wc -c) -eq $(wc -c <"$1") ]] || { echo "pptlive: $1 contains a NUL byte" >&2; exit 1; }
+  local -n into=$2
+  local t; t=$(cat "$1"; printf x); t=${t%x}   # the x keeps trailing newlines from command substitution
   t=${t#$'\xEF\xBB\xBF'}
-  printf '%s' "${t%$'\r'}"
+  if [[ $t == *$'\r\n' ]]; then t=${t%$'\r\n'}; else t=${t%$'\n'}; fi
+  into=$t
 }
 find=; repl=; outwin=; tmp=
-[[ -n $findf ]] && find=$(read_text "$findf")
-[[ -n $replf ]] && repl=$(read_text "$replf")
+[[ -n $findf ]] && read_text "$findf" find
+[[ -n $replf ]] && read_text "$replf" repl
 # Export to a new hidden file next to --out (following a symlink to its target) and move it into
 # place only on success, so a failure never touches an existing --out.
 if [[ -n $out ]]; then
@@ -37,10 +41,11 @@ if [[ -n $out ]]; then
   outwin=$(wslpath -w "$tmp")
 fi
 
-json=$(jq -n --arg verb "$verb" --arg deck "$deck" --arg slideId "$slide" --arg shapeId "$shape" \
+# The JSON goes to ps-run on stdin: as an argument, escaped text could pass Linux's 128 KiB per-argument cap.
+jq -n --arg verb "$verb" --arg deck "$deck" --arg slideId "$slide" --arg shapeId "$shape" \
   --arg find "$find" --arg replace "$repl" --arg out "$outwin" --arg corrupt "$corrupt" \
-  '{verb:$verb,deck:$deck,slideId:$slideId,shapeId:$shapeId,find:$find,replace:$replace,out:$out,testCorrupt:$corrupt}')
-"$here/ps-run" "$here/pptlive.ps1" "$json"
+  '{verb:$verb,deck:$deck,slideId:$slideId,shapeId:$shapeId,find:$find,replace:$replace,out:$out,testCorrupt:$corrupt}' |
+  "$here/ps-run" "$here/pptlive.ps1"
 if [[ -n $out ]]; then
   [[ -s $tmp ]] || { echo "pptlive: nothing was written for --out; $out is unchanged" >&2; exit 1; }
   mv -fT -- "$tmp" "$out"

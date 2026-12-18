@@ -1,4 +1,4 @@
-# Body for selftest: builds and removes the throwaway decks. Sent by ps-run with $ARGS_B64 prefixed.
+# Body for selftest: builds and removes the throwaway decks. Run by ps-run with $ARGS_B64 set.
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
 $a = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($ARGS_B64)) | ConvertFrom-Json
