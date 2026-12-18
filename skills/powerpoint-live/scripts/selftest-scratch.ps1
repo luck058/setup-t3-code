@@ -41,7 +41,8 @@ if ($a.action -eq 'setup') {
   $edge.TextFrame.TextRange.Text = 'banana xy'
   $edge.TextFrame.TextRange.Characters(8, 1).Font.BaselineOffset = 0.3
   $edge.TextFrame.TextRange.Characters(9, 1).Font.BaselineOffset = 0.2
-  $slide2 = $p.Slides.AddSlide(2, $p.SlideMaster.CustomLayouts(7))
+  # Title and Content, unlike the Blank slides around it, so add's layout choice shows.
+  $slide2 = $p.Slides.AddSlide(2, $p.SlideMaster.CustomLayouts(2))
   $slide3 = $p.Slides.AddSlide(3, $p.SlideMaster.CustomLayouts(7))
   # A comment with a reply already on the slide, as on a reviewed deck. A failure is reported, not
   # thrown, so the other cases still run.

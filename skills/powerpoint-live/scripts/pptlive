@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
-# Usage: pptlive <list|read|export|replace|move|comment> --deck <filter> [--slide-id N] [--shape-id N]
-#        [--find-file F] [--replace-file F] [--text-file F] [--after-slide-id N | --first] [--out PNG]
+# Usage: pptlive <list|read|export|replace|move|comment|add> --deck <filter> [--slide-id N] [--shape-id N]
+#        [--find-file F] [--replace-file F] [--text-file F] [--after-slide-id N | --first] [--layout-slide-id N] [--out PNG]
 #        [--test-corrupt postcheck|race (selftest only)]
 # Find, replacement and comment text come from UTF-8 files so shell quoting and encoding cannot corrupt them.
 # Exit codes: 2 cannot attach, 3 deck/slide/shape not found or ambiguous, 4 refused by a guard,
-# 5 text after the edit not as expected, 1 other.
+# 5 the result is not what was expected, 1 other.
 set -euo pipefail
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 verb=${1:?verb}; shift
-deck=; slide=; shape=; findf=; replf=; textf=; after=; first=false; out=; corrupt=
+deck=; slide=; shape=; findf=; replf=; textf=; after=; layout=; first=false; out=; corrupt=
 while [[ $# -gt 0 ]]; do
   [[ $1 == --first ]] && { first=true; shift; continue; }
   # An empty value would read as an absent option further on.
@@ -16,7 +16,7 @@ while [[ $# -gt 0 ]]; do
   case $1 in
     --deck) deck=$2;; --slide-id) slide=$2;; --shape-id) shape=$2;;
     --find-file) findf=$2;; --replace-file) replf=$2;; --text-file) textf=$2;;
-    --after-slide-id) after=$2;; --out) out=$2;; --test-corrupt) corrupt=$2;;
+    --after-slide-id) after=$2;; --layout-slide-id) layout=$2;; --out) out=$2;; --test-corrupt) corrupt=$2;;
     *) echo "unknown option $1" >&2; exit 1;;
   esac
   shift 2
@@ -49,10 +49,10 @@ fi
 [[ $verb =~ ^[a-z]+$ && -f $here/verbs/$verb.ps1 ]] || { echo "pptlive: unknown verb '$verb'" >&2; exit 1; }
 # The JSON goes to ps-run on stdin: as an argument, escaped text could pass Linux's 128 KiB per-argument cap.
 jq -n --arg verb "$verb" --arg deck "$deck" --arg slideId "$slide" --arg shapeId "$shape" \
-  --arg find "$find" --arg replace "$repl" --arg text "$text" --arg afterSlideId "$after" --argjson first "$first" \
-  --arg out "$outwin" --arg corrupt "$corrupt" \
+  --arg find "$find" --arg replace "$repl" --arg text "$text" --arg afterSlideId "$after" \
+  --arg layoutSlideId "$layout" --argjson first "$first" --arg out "$outwin" --arg corrupt "$corrupt" \
   '{verb:$verb,deck:$deck,slideId:$slideId,shapeId:$shapeId,find:$find,replace:$replace,text:$text,
-    afterSlideId:$afterSlideId,first:$first,out:$out,testCorrupt:$corrupt}' |
+    afterSlideId:$afterSlideId,layoutSlideId:$layoutSlideId,first:$first,out:$out,testCorrupt:$corrupt}' |
   "$here/ps-run" - "$here/pptlive.ps1" "$here/verbs/$verb.ps1"
 if [[ -n $out ]]; then
   [[ -s $tmp ]] || { echo "pptlive: nothing was written for --out; $out is unchanged" >&2; exit 1; }

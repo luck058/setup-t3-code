@@ -111,6 +111,29 @@ mov --deck "$token-ro.pptx" --slide-id "$s2" --first
 [[ $rc -eq 4 && $out == *read-only* && $(order "$token-ro.pptx") == "$start" ]]; check "move on a read-only deck refused, its order unchanged" $?
 [[ $(order) == "$start" ]]; check "refused moves leave the order unchanged" $?
 
+lay() { "$P" read --deck "$D" | jq -r --argjson id "$1" '.[] | select(.slideId == $id) | .layout // empty'; }
+addslide() { out=$("$P" add "$@" 2>&1); rc=$?; added=$(jq -r '.slideId // empty' <<<"$out" 2>/dev/null); }
+blank=$(lay "$sid"); tac=$(lay "$s2")
+[[ -n $blank && -n $tac && $blank != "$tac" ]] && "$P" read --deck "$D" | jq -e 'all(.[]; .layout | type == "string" and length > 0)' >/dev/null &&
+  "$P" read --deck "$D" --slide-id "$s2" | jq -e --arg l "$tac" '.layout == $l' >/dev/null
+check "read gives each slide's layout, in the list and for one slide" $?
+addslide --deck "$D" --after-slide-id "$s2"; n1=$added
+[[ $rc -eq 0 && $(order) == "[$sid,$s2,$n1,$s3]" && $(lay "$n1") == "$tac" ]] && jq -e --argjson b "$start" --arg l "$tac" \
+  ".orderBefore == \$b and .orderAfter == [$sid,$s2,$n1,$s3] and .layout == \$l and .layoutFromSlideId == $s2" <<<"$out" >/dev/null
+check "add after a slide puts the new slide directly after it, with its layout" $?
+addslide --deck "$D" --first; n2=$added
+[[ $rc -eq 0 && $(order) == "[$n2,$sid,$s2,$n1,$s3]" && $(lay "$n2") == "$blank" ]]; check "add --first puts the new slide first, with the first slide's layout" $?
+addslide --deck "$D" --first --layout-slide-id "$s2"; n3=$added
+[[ $rc -eq 0 && $(order) == "[$n3,$n2,$sid,$s2,$n1,$s3]" && $(lay "$n3") == "$tac" ]]; check "add --layout-slide-id takes that slide's layout instead" $?
+now=$(order)
+addslide --deck "$D" --first --after-slide-id "$s2"; [[ $rc -eq 4 ]]; check "add with both --first and --after-slide-id refused" $?
+addslide --deck "$D"; [[ $rc -eq 4 ]]; check "add with neither --first nor --after-slide-id refused" $?
+addslide --deck "$D" --after-slide-id 999999; [[ $rc -eq 3 ]]; check "add after a missing slide refused" $?
+addslide --deck "$D" --first --layout-slide-id 999999; [[ $rc -eq 3 ]]; check "add with the layout of a missing slide refused" $?
+addslide --deck "$token-ro.pptx" --first
+[[ $rc -eq 4 && $out == *read-only* && $(order "$token-ro.pptx") == "$start" ]]; check "add on a read-only deck refused, its order unchanged" $?
+[[ $(order) == "$now" ]]; check "refused adds add no slide" $?
+
 comments() { "$P" read --deck "${2:-$D}" --slide-id "$sid" | jq -c "${1:-.comments}"; }
 cmt() { # cmt <text> [deck] [slide id] [shape id]; leaves output in $out, status in $rc
   printf '%s' "$1" > "$work/t"

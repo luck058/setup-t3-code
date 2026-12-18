@@ -50,6 +50,7 @@ function Get-Runs($shape) {
 function Get-Slide($id) {
   try { $deck.Slides.FindBySlideID([int]$id) } catch { Fail 3 "no slide with SlideID $id" }
 }
+function Get-Order { , @($deck.Slides | ForEach-Object { $_.SlideID }) }
 function Get-Shape($slide, $id) {
   $s = @($slide.Shapes | Where-Object { $_.Id -eq [int]$id })
   if ($s.Count -ne 1) { Fail 3 "no top-level shape with Id $id on that slide" }

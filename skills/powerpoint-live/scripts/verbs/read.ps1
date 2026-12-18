@@ -19,7 +19,7 @@ try {
     foreach ($s in $deck.Slides) {
       $t = $null
       if ($s.Shapes.HasTitle) { $t = $s.Shapes.Title.TextFrame.TextRange.Text }
-      [void]$titles.Add([ordered]@{ index = $s.SlideIndex; slideId = $s.SlideID; title = $t })
+      [void]$titles.Add([ordered]@{ index = $s.SlideIndex; slideId = $s.SlideID; layout = $s.CustomLayout.Name; title = $t })
     }
     ConvertTo-Json -InputObject $titles.ToArray()
   } else {
@@ -32,7 +32,8 @@ try {
       if ($sh.HasTextFrame -and $sh.TextFrame.HasText) { $o['text'] = $sh.TextFrame.TextRange.Text; $o['runs'] = Get-Runs $sh }
       [void]$shapes.Add($o)
     }
-    [ordered]@{ index = $slide.SlideIndex; slideId = $slide.SlideID; animations = $slide.TimeLine.MainSequence.Count
+    [ordered]@{ index = $slide.SlideIndex; slideId = $slide.SlideID; layout = $slide.CustomLayout.Name
+                animations = $slide.TimeLine.MainSequence.Count
                 comments = $comments.ToArray(); shapes = $shapes } | ConvertTo-Json -Depth 8
   }
 } catch { Fail 1 "unexpected error: $($_.Exception.Message)" }

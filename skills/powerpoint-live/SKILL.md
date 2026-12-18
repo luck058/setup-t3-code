@@ -1,6 +1,6 @@
 ---
 name: powerpoint-live
-description: Read, edit text in, move slides of, add comments to, or screenshot a PowerPoint deck the user has open in PowerPoint desktop on Windows, from WSL, without breaking live co-authoring (COM through powershell.exe). Use when the user asks to look at or change a deck they have open, including one on SharePoint or OneDrive that others are editing. Not for .pptx files on disk (use a pptx file skill) and not for PowerPoint in the browser.
+description: Read, edit text in, add or move slides of, add comments to, or screenshot a PowerPoint deck the user has open in PowerPoint desktop on Windows, from WSL, without breaking live co-authoring (COM through powershell.exe). Use when the user asks to look at or change a deck they have open, including one on SharePoint or OneDrive that others are editing. Not for .pptx files on disk (use a pptx file skill) and not for PowerPoint in the browser.
 ---
 
 # powerpoint-live
@@ -17,7 +17,7 @@ Needs: WSL2 with `powershell.exe` and `jq`; PowerPoint desktop running as the sa
 ## Protocol
 
 1. `pptlive list --deck <part of the file name or URL>`. Check `fullName` is the intended deck and `readOnly` is false. The filter must match exactly one open deck, and never list or read other decks.
-2. `pptlive read --deck D` lists slides (`slideId`, title). `pptlive read --deck D --slide-id N` gives shapes with `id`, text and per-run formatting. Address slides and shapes by id, never by position: co-authors add and move slides (the test deck grew by two slides mid-session; ids held).
+2. `pptlive read --deck D` lists slides (`slideId`, layout, title). `pptlive read --deck D --slide-id N` gives shapes with `id`, text and per-run formatting. Address slides and shapes by id, never by position: co-authors add and move slides (the test deck grew by two slides mid-session; ids held).
 3. `pptlive export --deck D --slide-id N --out file.png`, then look at the image before and after any edit.
 4. Tell the owner the slide, shape, old text and new text, and edit only when they ask for that edit. One edit at a time, smallest possible.
 5. Put the find and replacement text in UTF-8 files (never on the command line) and run `pptlive replace --deck D --slide-id N --shape-id M --find-file f --replace-file r`. To add a full stop, find `human-driven` and replace with `human-driven.`.
@@ -25,23 +25,27 @@ Needs: WSL2 with `powershell.exe` and `jq`; PowerPoint desktop running as the sa
 7. To undo a `replace`, run it on the same shape with the two files swapped. The guards apply, so it refuses if anyone has changed that text since. If it refuses because the new text occurs more than once, extend both texts with neighbouring words from `after` (changing `Q3` to `Q4` in `Q4 plan for Q3` is undone by finding `for Q4` and replacing it with `for Q3`). If it still refuses, tell the owner what to change by hand. Never offer Ctrl+Z or Version History as an undo (see Risks).
 8. To move a slide, tell the owner which slide goes after which, then run `pptlive move --deck D --slide-id S --after-slide-id A`, or `--first` to put it first. Check `orderAfter`. To undo, move S after the `previousSlideId` it printed, or with `--first` if that was null.
 9. To comment, tell the owner the slide, the shape if any, and the text; put the text in a UTF-8 file and run `pptlive comment --deck D --slide-id N [--shape-id M] --text-file t`. Report the author it read back. No verb removes a comment: to undo, the owner deletes it in the Comments pane.
+10. To add a slide, tell the owner where it goes and which slide's layout it takes, then run `pptlive add --deck D --after-slide-id A`, or `--first`. It takes A's layout, or with `--first` the first slide's; `--layout-slide-id L` takes L's instead (`read` shows each slide's layout). Check `orderAfter` and `layout`, and export the new slide. Its placeholders are empty and `replace` needs existing text, so the owner types the text by hand. No verb removes a slide: to undo, the owner deletes it by hand.
 
 | Verb | What it does | Writes? |
 |---|---|---|
 | `list` | `fullName`, `readOnly`, `saved`, slide count of the matched deck | no |
-| `read` | slide titles, or one slide's shapes, text, runs (font, size, bold, italic, underline, superscript, subscript, baseline offset, colour, click and mouse-over link and action), animation count, and comments (author, initials, text, date, position, and replies with author and text; `replies` is null if PowerPoint would not give them) | no |
+| `read` | slide layouts and titles, or one slide's layout, shapes, text, runs (font, size, bold, italic, underline, superscript, subscript, baseline offset, colour, click and mouse-over link and action), animation count, and comments (author, initials, text, date, position, and replies with author and text; `replies` is null if PowerPoint would not give them) | no |
 | `export` | slide to a 1600 px wide PNG at a WSL path | no (file only) |
 | `replace` | one substring in one shape's text | yes |
 | `move` | one slide to directly after another, or first; prints the order before and after and the slide's old predecessor | yes |
 | `comment` | one comment on a slide, at a shape's top right corner if `--shape-id` is given | yes |
+| `add` | one new slide directly after another, or first, with that slide's layout or another slide's; prints the new `slideId`, its layout and the order before and after | yes |
 
-Exit codes: 2 cannot attach (not running, different elevation, or not FullLanguage mode), 3 deck, slide or shape not found or filter ambiguous, 4 refused by a guard, 5 the result is not what was expected (`replace` reverts only if its replacement is still where it put it, otherwise leaves the text alone, and says which; `move` and `comment` never revert and print what they found, and a `comment` that exits 5 may have been added, so read the slide before posting it again; inspect the slide), 1 other (a message about a rejected call means PowerPoint is busy, for example the owner is typing: retry shortly).
+Exit codes: 2 cannot attach (not running, different elevation, or not FullLanguage mode), 3 deck, slide or shape not found or filter ambiguous, 4 refused by a guard, 5 the result is not what was expected (`replace` reverts only if its replacement is still where it put it, otherwise leaves the text alone, and says which; `move`, `comment` and `add` never revert and print what they found, and the comment or slide of a `comment` or `add` that exits 5 may have been added, so read the deck before trying again; inspect the slide), 1 other (a message about a rejected call means PowerPoint is busy, for example the owner is typing: retry shortly).
 
 `replace` refuses, changing nothing, when: the deck is read-only; the find text occurs zero or several times (case-sensitive; overlapping occurrences count, so `ana` in `banana` is refused) or PowerPoint's own Find lands elsewhere; the replacement is empty (delete by hand) or either text has a line break; the match overlaps a click or mouse-over hyperlink or other action (such as Next Slide); the match spans runs with different formatting (font, size, bold, italic, underline, colour, superscript, subscript or baseline offset).
 
 `move` refuses, changing nothing, when: the deck is read-only; either slide is not found; the slide would move after itself; both or neither of `--after-slide-id` and `--first` are given. A slide already in place is left alone (`moved` false).
 
 `comment` refuses, adding nothing, when: the deck is read-only; the slide or shape is not found; the text is empty or has a line break.
+
+`add` refuses, adding nothing, when: the deck is read-only; the anchor or layout slide is not found (an empty deck has no first slide to take a layout from); both or neither of `--after-slide-id` and `--first` are given. It exits 5 if the order or the new slide's layout is not as expected; layouts are compared by master and position, since names can repeat across masters.
 
 In every text file a BOM and one final line ending are dropped; other line breaks, Unicode line and paragraph separators included, are refused.
 
@@ -54,22 +58,22 @@ In every text file a BOM and one final line ending are dropped; other line break
 | Formatting loss | Assigning `TextRange.Text` collapsed bold, italic and hyperlinks to one run (tested), so `replace` edits only the substring |
 | Hyperlink loss | Replacing inside a hyperlinked run drops the link (tested), so `replace` refuses on any click or mouse-over link or action; the owner edits that by hand |
 | Another person edits the same shape | Not tested. The exact-match guard fails if the text changed since you read it; re-read just before each edit. If it changes during the edit, the exit-5 revert skips: it writes only through a case-sensitive Replace bounded to its own replacement text |
-| A moved slide or a new comment is seen at once | Co-authors see both as AutoSave syncs them; move and comment only when asked. `move` checks the whole slide order afterwards, so a co-author's reorder during the move shows as exit 5 |
+| A moved or added slide or a new comment is seen at once | Co-authors see them as AutoSave syncs them; move, add and comment only when asked. `move` and `add` check the whole slide order afterwards, so a co-author's reorder during the call shows as exit 5 |
 | Comment shown under the wrong name | Modern comments are attributed to the account signed in to PowerPoint, whatever name is passed; legacy comments get the Office user name (File > Options > General). `comment` uses the hidden `Comments.Add`, not `Add2`: `Add2` binds a comment to the account behind the user id it is given, and the only source of one is an existing comment, possibly a co-author's |
 | Comment not tied to the shape | COM places a comment at a point on the slide; it does not follow the shape if the shape moves |
 | Non-ASCII or special text corrupted | Text travels as base64 JSON from files; tested with é, –, ’, an emoji, quotes, `$` and a backtick, byte for byte |
-| Broad access | The helper has six verbs; PowerShell still runs as the user. Never run free-form COM against the owner's deck |
+| Broad access | The helper has seven verbs; PowerShell still runs as the user. Never run free-form COM against the owner's deck |
 | Stale or wrong target | Ids, not positions; read again before editing |
 
 ## Never
 
-Save, SaveAs or Close the owner's deck; delete slides, shapes or comments; bypass the execution policy (`-ExecutionPolicy Bypass`, `Set-ExecutionPolicy`); change Office security settings; edit a deck the owner did not ask about. For anything the verbs do not cover (new slides, tables, layout, notes, replies, grouped shapes, which `read` does not list), ask the owner to do it by hand, or add a verb in `scripts/verbs/` and get `selftest` covering the new case first.
+Save, SaveAs or Close the owner's deck; delete slides, shapes or comments; bypass the execution policy (`-ExecutionPolicy Bypass`, `Set-ExecutionPolicy`); change Office security settings; edit a deck the owner did not ask about. For anything the verbs do not cover (slide text in empty placeholders, tables, changing a layout, notes, replies, grouped shapes, which `read` does not list), ask the owner to do it by hand, or add a verb in `scripts/verbs/` and get `selftest` covering the new case first.
 
 ## Tested and not tested
 
 Tested on PowerShell 5.1 and PowerPoint desktop (Windows 11): attaching; list, read and export on a live SharePoint deck; one `InsertAfter` edit to a live title (the deck stayed `saved`); two `comment` calls on that deck, both shown under the owner's name; `ps-run`'s launcher (below), with `ps-run-test` and `selftest`; the selftest cases on a blank deck: the guards except the Find-position check, byte-exact round trips, the exit-5 revert (forced with a test-only flag), `move` and `comment` with their guards, comments in `read`, refusing Unicode line separators, read and export leaving the deck saved, and cleanup.
 
-Not tested: what other people see and how soon; `move` on a live co-authored deck; comments on a deck in legacy comment mode; whether PowerPoint keeps a modern comment at the position given; the owner deleting a comment by hand; the Find-position guard and PowerShell outside FullLanguage mode (never triggered); a revert that follows a real mismatch rather than the forced one; Ctrl+Z after a COM edit; two people editing the same shape; the retry when PowerPoint is busy (RPC call rejected, e.g. the owner is typing); Protected View; elevation mismatch; PowerPoint not running; several PowerPoint processes; PowerPoint in the browser.
+Not tested: `add` and the layout in `read` (selftest covers them but has not yet run on Windows); what other people see and how soon; `move` on a live co-authored deck; comments on a deck in legacy comment mode; whether PowerPoint keeps a modern comment at the position given; the owner deleting a comment by hand; the Find-position guard and PowerShell outside FullLanguage mode (never triggered); a revert that follows a real mismatch rather than the forced one; Ctrl+Z after a COM edit; two people editing the same shape; the retry when PowerPoint is busy (RPC call rejected, e.g. the owner is typing); Protected View; elevation mismatch; PowerPoint not running; several PowerPoint processes; PowerPoint in the browser.
 
 ## Traps found while building it (keep when changing the scripts)
 
