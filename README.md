@@ -7,9 +7,10 @@ Created in [T3 Code](https://t3.codes).
 ## Install
 
 ```bash
-./install.sh --profile personal  # link each skills/<name>/ into ~/.claude/skills and ~/.agents/skills,
+./install.sh --profile personal  # link each skills/<name>/ (except the work-only powerpoint-live) into
+                                # ~/.claude/skills and ~/.agents/skills,
                                 # and defaults/AGENTS.md as ~/.claude/CLAUDE.md and ~/.codex/AGENTS.md
-./install.sh --profile work     # Claude Code only: no Codex links, no discover, plus defaults/work.md
+./install.sh --profile work     # Claude Code only: no Codex links, no discover, plus powerpoint-live and defaults/work.md
                                 # as a user rule, the cross-check-reviewer subagent (Opus, medium)
                                 # and credit-guard (below)
 ./install.sh                    # the remembered profile, or personal if none was chosen
