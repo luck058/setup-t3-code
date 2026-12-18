@@ -21,7 +21,8 @@ Needs: WSL2 with `powershell.exe` and `jq`; PowerPoint desktop running as the sa
 3. `pptlive export --deck D --slide-id N --out file.png`, then look at the image before and after any edit.
 4. Tell the owner the slide, shape, old text and new text, and edit only when they ask for that edit. One edit at a time, smallest possible.
 5. Put the find and replacement text in UTF-8 files (never on the command line) and run `pptlive replace --deck D --slide-id N --shape-id M --find-file f --replace-file r`. To add a full stop, find `human-driven` and replace with `human-driven.`.
-6. Read the `before`/`after` and `runsBefore`/`runsAfter` it prints, re-read the slide, export it again, and report what changed.
+6. Read the `before`/`after` and `runsBefore`/`runsAfter` it prints, re-read the slide, export it again, and report what changed. Keep the two files and the slide and shape ids until the owner is done with the deck.
+7. To undo an edit, run `replace` on the same shape with the two files swapped. The guards apply, so it refuses if anyone has changed that text since. If it refuses because the new text occurs more than once, extend both texts with neighbouring words from `after` (changing `Q3` to `Q4` in `Q4 plan for Q3` is undone by finding `for Q4` and replacing it with `for Q3`). If it still refuses, tell the owner what to change by hand. Never offer Ctrl+Z or Version History as an undo (see Risks).
 
 | Verb | What it does | Writes? |
 |---|---|---|
@@ -39,7 +40,7 @@ Exit codes: 2 cannot attach (not running, different elevation, or not FullLangua
 | Risk | Handling |
 |---|---|
 | Co-authors see each edit as AutoSave syncs it | Only edit when asked; one small edit; the guards above; tell the owner when co-authors are present |
-| Undo | Not established that Ctrl+Z undoes a COM edit. Revert by replacing the new text with the old (selftest covers it). Version History restore replaces the whole file and discards co-authors' later edits; PowerPoint cannot name a version, so do not promise a restore point |
+| Undo | A reverse `replace` (Protocol step 7; selftest covers the round trip). Not established that Ctrl+Z undoes a COM edit, and it shares the owner's own undo history. Version History restore replaces the whole file and discards co-authors' later edits; PowerPoint cannot name a version, so do not promise a restore point |
 | Formatting loss | Assigning `TextRange.Text` collapsed bold, italic and hyperlinks to one run (tested), so `replace` edits only the substring |
 | Hyperlink loss | Replacing inside a hyperlinked run drops the link (tested), so `replace` refuses on any click or mouse-over link or action; the owner edits that by hand |
 | Another person edits the same shape | Not tested. The exact-match guard fails if the text changed since you read it; re-read just before each edit. If it changes during the edit, the exit-5 revert skips: it writes only through a case-sensitive Replace bounded to its own replacement text |
