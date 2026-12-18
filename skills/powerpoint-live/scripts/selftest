@@ -154,6 +154,35 @@ out=$("$P" replace --deck "$token.pptx" --slide-id "$sid" --shape-id "$box" --fi
 [[ $rc -eq 0 && $(text) == "${orig%Tail}Tail2" ]]; check "BOM and trailing CRLF in the text files are stripped" $?
 rep Tail2 Tail
 
+pairs() { # pairs <JSON array of {find, replace}> [extra pptlive args]; leaves output in $out, status in $rc
+  printf '%s' "$1" > "$work/p"
+  out=$("$P" replace --deck "$token.pptx" --slide-id "$sid" --shape-id "$box" --pairs-file "$work/p" ${2:-} 2>&1); rc=$?
+}
+# Plain, bold red and plain again, with a longer, an equal and a shorter replacement.
+multi='[{"find":"Alpha","replace":"Omega one"},{"find":"Beta","replace":"Bêta"},{"find":"Tail","replace":"End"}]'
+pairs "$multi"; rewritten="Omega one Bêta Gamma Delta 😀 End"
+[[ $rc -eq 0 && $(text) == "$rewritten" ]] &&
+  jq -e --arg b "$orig" --arg a "$rewritten" '.before == $b and .after == $a and (.runsBefore | length) > 0 and (.runsAfter | length) > 0' <<<"$out" >/dev/null &&
+  "$P" read --deck "$token.pptx" --slide-id "$sid" | jq -e ".shapes[]|select(.id==$box)|(.runs|map(select(.text==\"Bêta\" and .bold and .color==\"FF0000\"))|length==1)
+    and (.runs|map(select(.text|contains(\"Omega one\")))|.[0]|.bold==false and .italic==false)
+    and (.runs|map(select(.text|endswith(\"End\")))|.[0]|.bold==false and .italic==false)
+    and (.runs|map(select(.link==\"https://example.com/\"))|length==1)" >/dev/null
+check "replace --pairs-file rewrites differently formatted runs in one call, each keeping its formatting" $?
+pairs "$(jq -c 'map({find: .replace, replace: .find})' <<<"$multi")"; [[ $rc -eq 0 && $(text) == "$orig" ]]
+check "the pairs with find and replace swapped undo it" $?
+pairs '[{"find":"Alpha","replace":"X"},{"find":"pha","replace":"Y"}]'; [[ $rc -eq 4 && $out == *overlap* && $(text) == "$orig" ]]
+check "overlapping pairs refused, text unchanged" $?
+pairs '[{"find":"Alpha","replace":"X"},{"find":"zzz","replace":"Y"}]'; [[ $rc -eq 4 && $out == *"pair 2:"* && $(text) == "$orig" ]]
+check "one failing pair refuses them all, naming it" $?
+pairs "$multi" "--test-corrupt postcheck"; [[ $rc -eq 5 && $out == *reverted* && $(text) == "$orig" ]]
+check "failed post-check of several pairs exits 5 and reverts every pair" $?
+# The simulated co-author turns Alpha into Slpha after the checks: Tail and Beta are written first
+# (right to left), Alpha is not, and as someone else changed the text nothing is reverted.
+pairs "$multi" "--test-corrupt race"
+[[ $rc -eq 5 && $out == *"not attempted"* && $(text) == "Slpha Bêta Gamma Delta 😀 End" ]]
+check "text changed under several pairs: exits 5 and leaves both edits in place" $?
+pairs '[{"find":"Slpha","replace":"Alpha"},{"find":"Bêta","replace":"Beta"},{"find":"End","replace":"Tail"}]'
+
 D=$token.pptx; start="[$sid,$s2,$s3]"
 order() { "$P" read --deck "${1:-$D}" | jq -c 'map(.slideId)'; }
 mov() { out=$("$P" move "$@" 2>&1); rc=$?; }
@@ -175,6 +204,30 @@ mov --deck "$D" --slide-id "$s2" --first --after-slide-id ''; [[ $rc -eq 1 && $o
 mov --deck "$token-ro.pptx" --slide-id "$s2" --first
 [[ $rc -eq 4 && $out == *read-only* && $(order "$token-ro.pptx") == "$start" ]]; check "move on a read-only deck refused, its order unchanged" $?
 [[ $(order) == "$start" ]]; check "refused moves leave the order unchanged" $?
+
+ord() { # ord <orderBefore> <orderAfter> [deck] [extra pptlive args]; leaves output in $out, status in $rc
+  printf '{"orderBefore":%s,"orderAfter":%s}' "$1" "$2" > "$work/o"
+  out=$("$P" reorder --deck "${3:-$D}" --order-file "$work/o" ${4:-} 2>&1); rc=$?
+}
+rev="[$s3,$s2,$sid]"
+ord "$start" "$rev"; reordered=$out   # check clears $out
+[[ $rc -eq 0 && $(order) == "$rev" ]] && jq -e --argjson b "$start" --argjson a "$rev" '.orderBefore == $b and .orderAfter == $a and .moves == 2' <<<"$out" >/dev/null
+check "reorder puts the deck in the given order and prints the order before and after" $?
+jq '{orderBefore: .orderAfter, orderAfter: .orderBefore}' <<<"$reordered" > "$work/o"
+out=$("$P" reorder --deck "$D" --order-file "$work/o" 2>&1); rc=$?
+[[ $rc -eq 0 && $(order) == "$start" ]]; check "reorder with its output's two orders swapped undoes it" $?
+ord "$rev" "$start"; [[ $rc -eq 4 && $out == *"read it again"* && $(order) == "$start" ]]; check "reorder refuses an out-of-date orderBefore, moving nothing" $?
+ord "$start" "[$s3,$s2]"; missing=$rc; ord "$start" "[$s3,$s3,$sid]"
+[[ $missing -eq 4 && $rc -eq 4 && $(order) == "$start" ]]; check "reorder refuses an orderAfter that misses or repeats a slide" $?
+ord "$start" "$rev" "$token-ro.pptx"
+[[ $rc -eq 4 && $out == *read-only* && $(order "$token-ro.pptx") == "$start" ]]; check "reorder on a read-only deck refused, its order unchanged" $?
+ord "$start" "$start"; [[ $rc -eq 0 && $(order) == "$start" ]] && jq -e '.moves == 0' <<<"$out" >/dev/null
+check "reorder to the current order moves nothing" $?
+# The simulated co-author moves the last slide to the front after the reorder's moves.
+ord "$start" "$rev" "$D" "--test-corrupt race"
+[[ $rc -eq 5 && $out == *"not reverted"* && $out == *"\"orderBefore\":$start,\"orderAfter\":[$sid,$s3,$s2]"* && $(order) == "[$sid,$s3,$s2]" ]]
+check "an order changed under the reorder exits 5, reports it and leaves it" $?
+ord "[$sid,$s3,$s2]" "$start"
 
 lay() { "$P" read --deck "$D" | jq -r --argjson id "$1" '.[] | select(.slideId == $id) | .layout // empty'; }
 addslide() { out=$("$P" add "$@" 2>&1); rc=$?; added=$(jq -r '.slideId // empty' <<<"$out" 2>/dev/null); }

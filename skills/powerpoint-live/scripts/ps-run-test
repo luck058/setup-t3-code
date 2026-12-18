@@ -89,6 +89,30 @@ rm -f "$work/stdin"; printf 'ab\0cd' > "$work/nul"; printf 'x' > "$work/x"
 "$here/pptlive" read --deck d --find-file "$work/nul" --replace-file "$work/x" </dev/null 2>/dev/null; rc=$?
 [[ $rc -eq 1 && ! -e $work/stdin ]]; check "pptlive refuses a text file with a NUL byte" $?
 
+# --pairs-file and --order-file: one JSON document of the right shape is sent as JSON; anything else is refused
+# before PowerShell starts.
+sentjson() { sed -n 2p "$work/stdin" | base64 -d | jq -e "$1" >/dev/null; }
+printf '\xEF\xBB\xBF[{"find":"a","replace":"b"}]\r\n' > "$work/pairs"
+"$here/pptlive" replace --deck d --pairs-file "$work/pairs" </dev/null; rc=$?
+[[ $rc -eq 0 ]] && sentjson '.pairs == [{find: "a", replace: "b"}] and .order == null'
+check "pptlive hands a pairs file with a BOM and CRLF to ps-run as JSON" $?
+printf '{"orderBefore":[1,2],"orderAfter":[2,1]}\n' > "$work/order"
+"$here/pptlive" reorder --deck d --order-file "$work/order" </dev/null; rc=$?
+[[ $rc -eq 0 ]] && sentjson '.order == {orderBefore: [1, 2], orderAfter: [2, 1]} and .pairs == null'
+check "pptlive hands an order file to ps-run as JSON" $?
+bad=0
+for t in '[]' '[{"find":"a"}]' '[{"find":"a","replace":"b"}] []' 'not json' $'[{"find":"a","replace":"caf\xe9"}]'; do
+  printf '%s' "$t" > "$work/pairs"; rm -f "$work/stdin"
+  "$here/pptlive" replace --deck d --pairs-file "$work/pairs" </dev/null 2>/dev/null; [[ $? -eq 1 && ! -e $work/stdin ]] || bad=1
+done
+for t in '{"orderBefore":[1],"orderAfter":["1"]}' '{"orderBefore":[1.5],"orderAfter":[1.5]}' '{"orderAfter":[1]}' '[1]'; do
+  printf '%s' "$t" > "$work/order"; rm -f "$work/stdin"
+  "$here/pptlive" reorder --deck d --order-file "$work/order" </dev/null 2>/dev/null; [[ $? -eq 1 && ! -e $work/stdin ]] || bad=1
+done
+printf '[{"find":"a","replace":"b"}]' > "$work/pairs"; rm -f "$work/stdin"
+"$here/pptlive" replace --deck d --pairs-file "$work/pairs" --find-file "$work/x" </dev/null 2>/dev/null; [[ $? -eq 1 && ! -e $work/stdin ]] || bad=1
+[[ $bad -eq 0 ]]; check "pptlive refuses malformed or non-UTF-8 pairs and order files, and --pairs-file with --find-file, before PowerShell starts" $?
+
 # --all and --out-dir: the checks before PowerShell starts, and how export --all publishes its directory.
 sentall() { sed -n 2p "$work/stdin" | base64 -d | jq -e '.all == true' >/dev/null; }
 "$here/pptlive" read --deck d --all </dev/null; rc=$?

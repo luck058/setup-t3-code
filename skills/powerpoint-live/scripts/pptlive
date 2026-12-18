@@ -1,16 +1,19 @@
 #!/usr/bin/env bash
-# Usage: pptlive <list|read|export|replace|move|comment|add|fill> --deck <filter> [--slide-id N | --all] [--shape-id N]
-#        [--find-file F] [--replace-file F] [--text-file F] [--after-slide-id N | --first] [--layout-slide-id N]
+# Usage: pptlive <list|read|export|replace|move|reorder|comment|add|fill> --deck <filter> [--slide-id N | --all] [--shape-id N]
+#        [--find-file F --replace-file F | --pairs-file F] [--text-file F] [--after-slide-id N | --first] [--layout-slide-id N]
+#        [--order-file F]
 #        [--out PNG | --out-dir DIR (export --all)]
 #        [--test-corrupt postcheck|race (selftest only)]
 # Find, replacement, comment and fill text come from UTF-8 files so shell quoting and encoding cannot corrupt them.
+# --pairs-file (replace) holds a JSON array of {"find","replace"}; --order-file (reorder) a JSON object
+# {"orderBefore":[slide ids],"orderAfter":[slide ids]}.
 # --all (read and export) works on every slide in one PowerShell run, allowed 300 s unless PS_RUN_TIMEOUT is set.
 # Exit codes: 2 cannot attach, 3 deck/slide/shape not found or ambiguous, 4 refused by a guard,
 # 5 the result is not what was expected, 1 other.
 set -euo pipefail
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 verb=${1:?verb}; shift
-deck=; slide=; shape=; findf=; replf=; textf=; after=; layout=; first=false; all=false; out=; outdir=; corrupt=
+deck=; slide=; shape=; findf=; replf=; textf=; pairsf=; orderf=; after=; layout=; first=false; all=false; out=; outdir=; corrupt=
 while [[ $# -gt 0 ]]; do
   [[ $1 == --first ]] && { first=true; shift; continue; }
   [[ $1 == --all ]] && { all=true; shift; continue; }
@@ -18,7 +21,7 @@ while [[ $# -gt 0 ]]; do
   [[ $# -ge 2 && -n $2 ]] || { echo "option $1 needs a value" >&2; exit 1; }
   case $1 in
     --deck) deck=$2;; --slide-id) slide=$2;; --shape-id) shape=$2;;
-    --find-file) findf=$2;; --replace-file) replf=$2;; --text-file) textf=$2;;
+    --find-file) findf=$2;; --replace-file) replf=$2;; --text-file) textf=$2;; --pairs-file) pairsf=$2;; --order-file) orderf=$2;;
     --after-slide-id) after=$2;; --layout-slide-id) layout=$2;; --out) out=$2;; --out-dir) outdir=$2;; --test-corrupt) corrupt=$2;;
     *) echo "unknown option $1" >&2; exit 1;;
   esac
@@ -26,9 +29,12 @@ while [[ $# -gt 0 ]]; do
 done
 
 # Sets variable $2 to file $1's text without a leading BOM or one final line ending (LF or CRLF);
-# other line breaks stay so the guards see them. Refuses a NUL byte, which the shell would drop silently.
+# other line breaks stay so the guards see them. Refuses a NUL byte, which the shell would drop silently,
+# and bytes that are not UTF-8.
 read_text() {
   [[ $(tr -d '\0' <"$1" | wc -c) -eq $(wc -c <"$1") ]] || { echo "pptlive: $1 contains a NUL byte" >&2; exit 1; }
+  # jq would turn invalid bytes into U+FFFD, which would then be written to the slide.
+  iconv -f UTF-8 -t UTF-8 <"$1" >/dev/null 2>&1 || { echo "pptlive: $1 is not valid UTF-8" >&2; exit 1; }
   local -n into=$2
   local t; t=$(cat "$1"; printf x); t=${t%x}   # the x keeps trailing newlines from command substitution
   t=${t#$'\xEF\xBB\xBF'}
@@ -42,10 +48,25 @@ if [[ $all == true ]]; then
   export PS_RUN_TIMEOUT=${PS_RUN_TIMEOUT:-300}
 fi
 [[ -z $outdir || ($all == true && $verb == export) ]] || { echo "pptlive: --out-dir is only for export --all" >&2; exit 1; }
-find=; repl=; text=; outwin=; tmp=
+find=; repl=; text=; outwin=; tmp=; pairs=null; order=null
 [[ -n $findf ]] && read_text "$findf" find
 [[ -n $replf ]] && read_text "$replf" repl
 [[ -n $textf ]] && read_text "$textf" text
+# Sets variable $2 to file $1's JSON, compacted, if it is exactly one document passing jq test $3; else exits 1.
+read_json() {
+  local -n json=$2; local raw
+  read_text "$1" raw
+  json=$(jq -ce --slurp "if length == 1 and (.[0] | $3) then .[0] else false end" <<<"$raw" 2>/dev/null) ||
+    { echo "pptlive: $1 is not $4" >&2; exit 1; }
+}
+if [[ -n $pairsf ]]; then
+  [[ -z $findf && -z $replf ]] || { echo "pptlive: give --pairs-file or --find-file and --replace-file, not both" >&2; exit 1; }
+  read_json "$pairsf" pairs 'type == "array" and length > 0 and all(.[]; type == "object" and (.find | type) == "string" and (.replace | type) == "string")' \
+    'a JSON array of {"find": text, "replace": text}'
+fi
+[[ -n $orderf ]] && read_json "$orderf" order \
+  'type == "object" and all(.orderBefore, .orderAfter; type == "array") and all(.orderBefore[], .orderAfter[]; type == "number" and . == floor)' \
+  'a JSON object {"orderBefore": [slide ids], "orderAfter": [slide ids]}'
 # Export to a new hidden file next to --out (following a symlink to its target) and move it into
 # place only on success, so a failure never touches an existing --out.
 if [[ -n $out ]]; then
@@ -73,8 +94,9 @@ run() {
   jq -n --arg verb "$verb" --arg deck "$deck" --arg slideId "$slide" --arg shapeId "$shape" \
     --arg find "$find" --arg replace "$repl" --arg text "$text" --arg afterSlideId "$after" \
     --arg layoutSlideId "$layout" --argjson first "$first" --argjson all "$all" --arg out "$outwin" --arg corrupt "$corrupt" \
-    '{verb:$verb,deck:$deck,slideId:$slideId,shapeId:$shapeId,find:$find,replace:$replace,text:$text,
-      afterSlideId:$afterSlideId,layoutSlideId:$layoutSlideId,first:$first,all:$all,out:$out,testCorrupt:$corrupt}' |
+    --argjson pairs "$pairs" --argjson order "$order" \
+    '{verb:$verb,deck:$deck,slideId:$slideId,shapeId:$shapeId,find:$find,replace:$replace,text:$text,pairs:$pairs,
+      afterSlideId:$afterSlideId,layoutSlideId:$layoutSlideId,first:$first,all:$all,out:$out,order:$order,testCorrupt:$corrupt}' |
     "$here/ps-run" - "$here/pptlive.ps1" "$here/verbs/$verb.ps1"
 }
 if [[ -z $outdir ]]; then run
