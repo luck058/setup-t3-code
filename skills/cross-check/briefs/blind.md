@@ -23,6 +23,7 @@ subagents. Use only what this brief gives you, the repository, and the web.
 Do not read other T3 threads or anything under ~/.local/state/agent-collab.
 
 Repository: <absolute path> at <commit sha>
+Usage context: <usage context>. Risk tier: <normal | security-boundary | unconfirmed (strict)>.
 
 ## The problem, in the owner's words
 <the request, verbatim>
