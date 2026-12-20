@@ -91,7 +91,7 @@ rm -f "$work/stdin"; printf 'ab\0cd' > "$work/nul"; printf 'x' > "$work/x"
 
 # --pairs-file and --order-file: one JSON document of the right shape is sent as JSON; anything else is refused
 # before PowerShell starts.
-sentjson() { sed -n 2p "$work/stdin" | base64 -d | jq -e "$1" >/dev/null; }
+sentjson() { sed -n 2p "$work/stdin" | base64 -d | jq -e "$@" >/dev/null; }   # sentjson [jq options] <filter>
 printf '\xEF\xBB\xBF[{"find":"a","replace":"b"}]\r\n' > "$work/pairs"
 "$here/pptlive" replace --deck d --pairs-file "$work/pairs" </dev/null; rc=$?
 [[ $rc -eq 0 ]] && sentjson '.pairs == [{find: "a", replace: "b"}] and .order == null'
@@ -112,6 +112,39 @@ done
 printf '[{"find":"a","replace":"b"}]' > "$work/pairs"; rm -f "$work/stdin"
 "$here/pptlive" replace --deck d --pairs-file "$work/pairs" --find-file "$work/x" </dev/null 2>/dev/null; [[ $? -eq 1 && ! -e $work/stdin ]] || bad=1
 [[ $bad -eq 0 ]]; check "pptlive refuses malformed or non-UTF-8 pairs and order files, and --pairs-file with --find-file, before PowerShell starts" $?
+
+# draw's --spec-file and draw id, and undraw's --draw-id.
+printf '\xEF\xBB\xBF{"shapes":[{"type":"rect","name":"a"}]}\r\n' > "$work/spec"
+"$here/pptlive" draw --deck d --spec-file "$work/spec" </dev/null 2>"$work/e"; rc=$?
+id=$(sed -n 's/^pptlive: draw id \([0-9a-f]\{16\}\) .*/\1/p' "$work/e")
+[[ $rc -eq 0 && -n $id ]] && sentjson --arg id "$id" '.spec == {shapes: [{type: "rect", name: "a"}]} and .drawId == $id'
+check "pptlive draw hands the spec to ps-run as JSON, with a new draw id it announced on stderr first" $?
+"$here/pptlive" draw --deck d --spec-file "$work/spec" </dev/null 2>"$work/e2"
+[[ $(sed -n 's/^pptlive: draw id \([0-9a-f]*\) .*/\1/p' "$work/e2") != "$id" ]]; check "each draw gets its own draw id" $?
+"$here/pptlive" undraw --deck d --draw-id 0123456789ABCDEF </dev/null; rc=$?
+[[ $rc -eq 0 ]] && sentjson '.drawId == "0123456789abcdef"'; check "pptlive undraw sends --draw-id in lower case" $?
+bad=0
+for t in '{"shapes":[]}' '{"shapes":[{}],"extra":1}' '[{"type":"rect"}]' '{"shapes":{}}' 'not json'; do
+  printf '%s' "$t" > "$work/spec"; rm -f "$work/stdin"
+  "$here/pptlive" draw --deck d --spec-file "$work/spec" </dev/null 2>/dev/null; [[ $? -eq 1 && ! -e $work/stdin ]] || bad=1
+done
+printf '{"shapes":[{}]}' > "$work/spec"
+for args in "draw --deck d" "read --deck d --spec-file $work/spec" "draw --deck d --spec-file $work/spec --draw-id 0123456789abcdef" \
+            "undraw --deck d --draw-id 0123" "undraw --deck d --draw-id 0123456789abcdeg"; do
+  rm -f "$work/stdin"; "$here/pptlive" $args </dev/null 2>/dev/null; [[ $? -eq 1 && ! -e $work/stdin ]] || bad=1
+done
+[[ $bad -eq 0 ]]
+check "pptlive refuses a spec that is not {\"shapes\":[...]} alone, --spec-file off draw, --draw-id off undraw and a bad draw id, before PowerShell starts" $?
+
+# scratch: start sends a scratch token; stop takes only scratch tokens.
+"$here/scratch" start --deck d </dev/null; rc=$?
+[[ $rc -eq 0 ]] && sentjson '.action == "blank" and .deck == "d" and (.token | test("^pptlive-scratch-[0-9]+$"))'
+check "scratch start asks for a blank deck under a scratch token" $?
+bad=0
+for args in "stop pptlive-selftest-123" "stop ../pptlive-scratch-1" "stop" "start --deck" "begin"; do
+  rm -f "$work/stdin"; "$here/scratch" $args </dev/null 2>/dev/null; [[ $? -eq 1 && ! -e $work/stdin ]] || bad=1
+done
+[[ $bad -eq 0 ]]; check "scratch refuses any token but its own, and bad usage, before PowerShell starts" $?
 
 # --all and --out-dir: the checks before PowerShell starts, and how export --all publishes its directory.
 sentall() { sed -n 2p "$work/stdin" | base64 -d | jq -e '.all == true' >/dev/null; }

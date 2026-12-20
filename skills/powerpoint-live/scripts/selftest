@@ -42,6 +42,8 @@ teardown() {
   rm -rf "$work"
 }
 finish() {
+  # A scratch deck the scratch cases did not get to stop.
+  [[ -n ${stoken:-} ]] && "$here/scratch" stop "$stoken" >/dev/null 2>&1
   teardown
   if (( fails )); then echo "Failures:"; printf '%s\n' "${failures[@]}"; fi
   echo "$passes passed, $fails failed"
@@ -273,6 +275,116 @@ fill "$heading" "$s2" "$title"
 [[ $rc -eq 0 && $(shapetext "$s2" "$title") == "$heading" ]] && jq -e --arg t "$heading" '.after == $t and (.runsAfter | map(.text) | join("")) == $t' <<<"$out" >/dev/null
 check "fill writes an empty title placeholder byte-exact and reports its runs" $?
 fill other "$s2" "$title"; [[ $rc -eq 4 && $out == *"already has text"* && $(shapetext "$s2" "$title") == "$heading" ]]; check "fill refuses a shape that has text, leaving it unchanged" $?
+
+# draw and undraw on slide s3, which starts with one undrawn line; everything drawn is removed again.
+draw() { # draw <spec JSON> [deck] [extra pptlive args]; leaves output in $out, status in $rc, the draw id in $did
+  printf '%s' "$1" > "$work/spec"
+  out=$("$P" draw --deck "${2:-$D}" --slide-id "$s3" --spec-file "$work/spec" ${3:-} 2>&1); rc=$?
+  did=$(sed -n 's/^pptlive: draw id \([0-9a-f]\{16\}\) .*/\1/p' <<<"$out")
+}
+undraw() { out=$("$P" undraw --deck "$D" --slide-id "$s3" "$@" 2>&1); rc=$?; }
+s3shapes() { "$P" read --deck "${1:-$D}" --slide-id "$s3" | jq -c '[.shapes[] | .id]'; }
+inspect() { "$here/ps-run" "{\"action\":\"inspect\",\"token\":\"$token\",\"slideId\":$s3}" "$here/selftest-scratch.ps1"; }
+near() { jq -n --argjson a "$1" --argjson b "$2" '($a - $b | fabs) < 0.01' | grep -qx true; }
+before=$(s3shapes)
+# Fractional geometry and sizes throughout; the second and third runs take size, the third also colour,
+# from the run before; the third starts a paragraph.
+spec='{"shapes":[
+ {"type":"rect","name":"st-rect","x":10.25,"y":20.5,"w":80.5,"h":30.25,"fill":"123456","line":"ABCDEF","lineWidth":1.5,"spacing":1.5,
+  "margins":{"left":4.5,"top":2,"right":4.5,"bottom":2.25},
+  "runs":[{"text":"😀 Bold","bold":true,"size":12.5,"color":"FF0000"},{"text":" plain","color":"00FF00"},{"text":"\nnext","italic":true,"underline":true}]},
+ {"type":"roundrect","name":"st-round","x":100,"y":20,"w":60,"h":30},
+ {"type":"oval","name":"st-oval","x":170,"y":20,"w":40.75,"h":30,"fill":"00FF00"},
+ {"type":"text","name":"st-text","x":220,"y":20.5,"w":120,"h":50.5,"runs":[{"text":"label","size":10}]},
+ {"type":"line","name":"st-line","from":[10.5,80],"to":[200.25,80]},
+ {"type":"arrow","name":"st-arrow","from":[10,100.5],"to":[200,120.75],"line":"0000FF","lineWidth":2}]}'
+draw "$spec"; drawn=$out; main=$did
+detail=$("$P" read --deck "$D" --slide-id "$s3"); bad=0
+names='["st-rect","st-round","st-oval","st-text","st-line","st-arrow"]'
+# read lists shapes back to front, so the slide's own order shows that later shapes are on top.
+[[ $rc -eq 0 && -n $main ]] && jq -e --arg d "$main" --argjson n "$names" '.drawId == $d and (.shapes | map(.name)) == $n
+  and all(.shapes[]; .tagged) and (.shapes | map(.id) | unique | length) == 6' <<<"$(tail -1 <<<"$drawn")" >/dev/null &&
+  jq -e --argjson n "$names" '[.shapes[] | .name | select(startswith("st-"))] == $n' <<<"$detail" >/dev/null
+check "draw adds every shape in spec order, later on top, named, tagged, under the draw id it announced" $?
+geom() { jq -c --arg n "$1" '.shapes[] | select(.name == $n) | [.left, .top, .width, .height]' <<<"$detail"; }
+for want in 'st-rect [10.25,20.5,80.5,30.25]' 'st-oval [170,20,40.75,30]' 'st-text [220,20.5,120,50.5]' \
+            'st-line [10.5,80,189.75,0]' 'st-arrow [10,100.5,190,20.25]'; do
+  got=$(geom "${want%% *}"); [[ -n $got ]] || { bad=1; continue; }
+  for n in 0 1 2 3; do near "$(jq ".[$n]" <<<"$got")" "$(jq ".[$n]" <<<"${want#* }")" || bad=1; done
+done
+[[ $bad -eq 0 ]]; check "draw keeps fractional positions and sizes, and a text box's height, to 0.01 pt" $?
+jq -e '(.shapes[] | select(.name == "st-rect") | .fill == "123456" and .line == "ABCDEF" and .text == "😀 Bold plain\rnext"
+    and .margins == {left: 4.5, top: 2, right: 4.5, bottom: 2.25}
+    and (.runs | map(select(.text | contains("Bold"))) | .[0] | .bold and .size == 12.5 and .color == "FF0000" and (.italic | not))
+    and (.runs | map(select(.text | contains("plain"))) | .[0] | (.bold | not) and .size == 12.5 and .color == "00FF00")
+    and (.runs | map(select(.text | contains("next"))) | .[0] | .italic and .underline and (.bold | not) and .size == 12.5 and .color == "00FF00"))
+  and (.shapes[] | select(.name == "st-round") | .fill == null and .line == null)
+  and (.shapes[] | select(.name == "st-oval") | .fill == "00FF00" and .line == null)
+  and (.shapes[] | select(.name == "st-text") | .fill == null and .text == "label" and .runs[0].size == 10)
+  and (.shapes[] | select(.name == "st-line") | .line != null)
+  and (.shapes[] | select(.name == "st-arrow") | .line == "0000FF")' <<<"$detail" >/dev/null
+check "draw sets fill, line, margins and each run's formatting, carrying size and colour on; an unset box outline is hidden, a line's is not" $?
+out=$(inspect); rc=$?
+jq -e --arg d "$main" '(.shapes | map({key: .name, value: .}) | from_entries) as $s
+  | $s["st-rect"].autoShapeType == 1 and $s["st-round"].autoShapeType == 5 and $s["st-oval"].autoShapeType == 9
+  and $s["st-rect"].lineWeight == 1.5 and $s["st-arrow"].lineWeight == 2 and $s["st-rect"].spacing == 1.5 and $s["st-rect"].paragraphs == 2
+  and $s["st-arrow"].endArrow == 2 and $s["st-arrow"].beginArrow == 1 and $s["st-line"].endArrow == 1
+  and ($s["st-rect"].tag | ascii_downcase | startswith("\($d)/"))' <<<"$out" >/dev/null
+check "draw makes the shape types, arrowhead, line weight, spacing and paragraphs asked for" $?
+
+now=$(s3shapes); bad=0
+for s in '{"shapes":[{"type":"rect","name":"st-a","x":1,"y":1,"w":1,"h":1},{"type":"oval","name":"ST-A","x":1,"y":1,"w":1,"h":1}]}' \
+         '{"shapes":[{"type":"rect","name":"ST-RECT","x":1,"y":1,"w":1,"h":1}]}' \
+         '{"shapes":[{"type":"rect","name":"st-b","x":1,"y":1,"w":1,"h":1,"fill":"12345G"}]}' \
+         '{"shapes":[{"type":"rect","name":"st-b","x":1,"y":1,"w":1,"h":1,"colour":"123456"}]}' \
+         '{"shapes":[{"type":"line","name":"st-b","from":[1,1],"to":[2,2],"runs":[{"text":"x"}]}]}' \
+         '{"shapes":[{"type":"rect","name":"st-b","x":1,"y":1,"w":0,"h":1}]}' \
+         '{"shapes":[{"type":"rect","name":"st-b","x":1,"y":1,"w":1,"h":1,"runs":[{"text":"a\rb"}]}]}' \
+         '{"shapes":[{"type":"star","name":"st-b","x":1,"y":1,"w":1,"h":1}]}'; do
+  draw "$s"; [[ $rc -eq 4 && $out == *"nothing was drawn"* ]] || bad=1
+done
+[[ $bad -eq 0 && $(s3shapes) == "$now" ]]
+check "draw refuses repeated or existing names (ignoring case), bad colours, unknown keys and types, runs on a line, zero size and a CR, drawing nothing" $?
+draw '{"shapes":[{"type":"rect","name":"st-ro","x":1,"y":1,"w":1,"h":1}]}' "$token-ro.pptx"
+[[ $rc -eq 4 && $out == *read-only* && $(s3shapes "$token-ro.pptx") == "$before" ]]; check "draw on a read-only deck refused" $?
+
+# A failure between the second shape's add and its tag: the first is tagged and undraw removes it; the
+# second is reported untagged, and undraw refuses it.
+draw '{"shapes":[{"type":"rect","name":"st-f1","x":1,"y":1,"w":5,"h":5},{"type":"rect","name":"st-f2","x":9,"y":1,"w":5,"h":5}]}' "$D" "--test-corrupt fail"
+failed=$out; fid=$did; untagged=$(grep -o '{"drawId".*' <<<"$failed" | jq -r '.shapes[] | select(.tagged | not) | .id' 2>/dev/null)
+[[ $rc -eq 5 && $failed == *"drew 2 of 2"* && -n $untagged ]] && grep -o '{"drawId".*' <<<"$failed" | jq -e '.shapes | map(.tagged) == [true, false]' >/dev/null
+check "a draw that fails partway exits 5 and reports each shape it added, tagged or not" $?
+undraw --draw-id "$fid"; [[ $rc -eq 0 ]] && jq -e '.removed | length == 1 and .[0].name == "st-f1"' <<<"$out" >/dev/null
+check "undraw removes the tagged shapes of a failed draw" $?
+undraw --shape-id "$untagged"; [[ $rc -eq 4 && $out == *"not made by draw"* ]]; check "undraw refuses a shape without a draw tag" $?
+undraw --shape-id "$line"; [[ $rc -eq 4 && $(s3shapes | jq "index($line) != null") == true ]]; check "undraw refuses a shape draw did not make, leaving it" $?
+
+round=$(jq -r '.shapes[] | select(.name == "st-round") | .id' <<<"$(tail -1 <<<"$drawn")")
+copy=$("$here/ps-run" "{\"action\":\"duplicate\",\"token\":\"$token\",\"slideId\":$s3,\"shapeId\":$round}" "$here/selftest-scratch.ps1" | jq -r .id)
+undraw --shape-id "$copy"; [[ $rc -eq 4 && $out == *"copy of shape $round"* ]]; check "undraw refuses a copy of a drawn shape" $?
+text_id=$(jq -r '.shapes[] | select(.name == "st-text") | .id' <<<"$(tail -1 <<<"$drawn")")
+undraw --shape-id "$text_id"; [[ $rc -eq 0 ]] && jq -e ".removed == [{name: \"st-text\", id: $text_id}]" <<<"$out" >/dev/null
+check "undraw --shape-id removes one drawn shape" $?
+out=$("$P" undraw --deck "$token-ro.pptx" --slide-id "$s3" --draw-id "$main" 2>&1); rc=$?
+[[ $rc -eq 4 && $out == *read-only* ]]; check "undraw on a read-only deck refused" $?
+undraw --draw-id "$main" --shape-id "$round"; [[ $rc -eq 4 ]]; check "undraw with both --draw-id and --shape-id refused" $?
+undraw --draw-id "${main^^}"
+[[ $rc -eq 0 ]] && jq -e "(.removed | map(.name) | sort) == [\"st-arrow\",\"st-line\",\"st-oval\",\"st-rect\",\"st-round\"] and (.copiesLeft | map(.id)) == [$copy]" <<<"$out" >/dev/null &&
+  [[ $(s3shapes | jq -c sort) == $(jq -cn "[$line, $untagged, $copy] | sort") ]]
+check "undraw --draw-id removes the rest of that draw, takes the id in any case, and leaves and reports the copy" $?
+undraw --draw-id "$main"; [[ $rc -eq 3 ]]; check "undraw of a draw id with nothing left exits 3" $?
+
+scratch=$("$here/scratch" start --deck "$token.pptx" 2>&1); rc=$?
+stoken=$(jq -r '.token // empty' <<<"$scratch" 2>/dev/null)
+[[ $rc -eq 0 && -n $stoken ]] && jq -e '.width == 800 and .height == 500 and (.slideId | type) == "number"' <<<"$scratch" >/dev/null &&
+  "$P" list --deck "$(jq -r .deck <<<"$scratch")" | jq -e '.slides == 1 and .readOnly == false' >/dev/null &&
+  "$P" read --deck "$(jq -r .deck <<<"$scratch")" --slide-id "$(jq -r .slideId <<<"$scratch")" | jq -e '.shapes == []' >/dev/null
+check "scratch start opens a one-slide deck with an empty slide and the given deck's slide size" $?
+out=$("$here/scratch" stop "$token" 2>&1); rc=$?
+[[ $rc -eq 1 ]] && "$P" list --deck "$token.pptx" >/dev/null 2>&1; check "scratch stop refuses a token that is not scratch's, closing nothing" $?
+out=$("$here/scratch" stop "$stoken" 2>&1); rc=$?
+[[ $rc -eq 0 ]] && ! "$P" list --deck "$stoken" >/dev/null 2>&1 && stoken=
+check "scratch stop closes and removes its deck" $?
 
 comments() { "$P" read --deck "${2:-$D}" --slide-id "$sid" | jq -c "${1:-.comments}"; }
 cmt() { # cmt <text> [deck] [slide id] [shape id]; leaves output in $out, status in $rc

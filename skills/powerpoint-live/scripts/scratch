@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# Usage: scratch start [--deck <filter>] | scratch stop <token>
+# A throwaway one-slide deck in the running PowerPoint, to rehearse a draw on before drawing on the owner's
+# deck. start prints {"deck","slideId","token","width","height"}; --deck copies that open deck's slide size
+# (and reads nothing else from it). The deck has no window: look at it with pptlive export.
+# stop closes it and deletes its folder, touching no other deck. Built and removed by selftest-scratch.ps1.
+set -euo pipefail
+here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+usage() { echo "usage: scratch start [--deck <filter>] | scratch stop <pptlive-scratch-token>" >&2; exit 1; }
+case ${1:-} in
+  start)
+    deck=
+    if [[ $# -eq 3 && $2 == --deck && -n $3 ]]; then deck=$3; else [[ $# -eq 1 ]] || usage; fi
+    jq -nc --arg token "pptlive-scratch-$RANDOM$RANDOM" --arg deck "$deck" '{action:"blank",token:$token,deck:$deck}' |
+      "$here/ps-run" - "$here/selftest-scratch.ps1";;
+  stop)
+    # Only scratch's own tokens: stop must never reach a selftest run's or anyone else's folder.
+    [[ $# -eq 2 && $2 =~ ^pptlive-scratch-[0-9]+$ ]] || usage
+    out=$(jq -nc --arg token "$2" '{action:"teardown",token:$token}' | "$here/ps-run" - "$here/selftest-scratch.ps1")
+    printf '%s\n' "$out"
+    jq -e '.ownedOpen == 0 and .rootExists == false' <<<"$out" >/dev/null ||
+      { echo "scratch: $2 is not fully removed" >&2; exit 1; };;
+  *) usage;;
+esac
