@@ -5,11 +5,15 @@ function Get-CommentInfo($slide, $i) {
   $c = $slide.Comments.Item($i)
   $o = [ordered]@{ author = $c.Author; initials = $c.AuthorInitials; text = $c.Text
                    dateTime = $c.DateTime.ToString('yyyy-MM-ddTHH:mm:ss'); left = $c.Left; top = $c.Top }
+  # Retried while PowerPoint is busy, so a busy moment does not show as unreadable. Set inside the block:
+  # returning the array from Invoke-Com would unroll a single reply.
   try {
-    $replies = New-Object System.Collections.ArrayList
-    $n = $c.Replies.Count
-    for ($j = 1; $j -le $n; $j++) { $r = $c.Replies.Item($j); [void]$replies.Add([ordered]@{ author = $r.Author; text = $r.Text }) }
-    $o['replies'] = $replies.ToArray()
+    Invoke-Com {
+      $replies = New-Object System.Collections.ArrayList
+      $n = $c.Replies.Count
+      for ($j = 1; $j -le $n; $j++) { $r = $c.Replies.Item($j); [void]$replies.Add([ordered]@{ author = $r.Author; text = $r.Text }) }
+      $o['replies'] = $replies.ToArray()
+    }
   } catch { $o['replies'] = $null }   # unreadable, unlike [] (no replies)
   $o
 }
@@ -28,12 +32,13 @@ function Get-Title($slide) {
   }
   $null
 }
-# A visible, not fully transparent solid fill or line as RRGGBB, else $null (also when unreadable).
+# A visible, not fully transparent solid fill or line as RRGGBB, else $null (also when unreadable once
+# Invoke-Com's busy retries are spent, so a busy moment does not read as no fill).
 function Get-FillHex($sh) {
-  try { $f = $sh.Fill; if ($f.Visible -and $f.Type -eq 1 -and $null -ne $f.Transparency -and $f.Transparency -lt 1) { Get-Hex $f.ForeColor.RGB } else { $null } } catch { $null }
+  try { Invoke-Com { $f = $sh.Fill; if ($f.Visible -and $f.Type -eq 1 -and $null -ne $f.Transparency -and $f.Transparency -lt 1) { Get-Hex $f.ForeColor.RGB } else { $null } } } catch { $null }
 }
 function Get-LineHex($sh) {
-  try { $l = $sh.Line; if ($l.Visible -and $null -ne $l.Transparency -and $l.Transparency -lt 1) { Get-Hex $l.ForeColor.RGB } else { $null } } catch { $null }
+  try { Invoke-Com { $l = $sh.Line; if ($l.Visible -and $null -ne $l.Transparency -and $l.Transparency -lt 1) { Get-Hex $l.ForeColor.RGB } else { $null } } } catch { $null }
 }
 function Get-SlideDetail($slide) {
   $comments = New-Object System.Collections.ArrayList
