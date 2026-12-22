@@ -21,5 +21,5 @@ try {
     # JSON keeps paragraph breaks (CR), which ps-run strips from plain output.
     Fail 5 "text read back as $(ConvertTo-Json $after -Compress), expected $(ConvertTo-Json $a.text -Compress); nothing was removed, inspect the slide."
   }
-  [ordered]@{ after = $after; runsAfter = (Get-Runs $shape) } | ConvertTo-Json -Depth 8
+  [ordered]@{ after = $after; runsAfter = (Get-Runs $shape) } | ConvertTo-Json -Depth 8 -Compress
 } catch { Fail 1 "unexpected error: $($_.Exception.Message)" }

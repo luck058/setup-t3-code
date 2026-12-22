@@ -29,6 +29,13 @@ if ($found.Count -eq 0) { Fail 3 "no open presentation matches '$($a.deck)' (not
 if ($found.Count -gt 1) { Fail 3 "'$($a.deck)' matches $($found.Count) presentations; use a longer filter" }
 $deck = $found[0]
 
+# COM gives colours as one integer with red in the low byte; draw and people use RRGGBB. $null stays $null,
+# so an unreadable colour does not show as black.
+function Get-Hex($rgb) {
+  if ($null -eq $rgb) { return $null }
+  '{0:X2}{1:X2}{2:X2}' -f ($rgb -band 255), (($rgb -shr 8) -band 255), (($rgb -shr 16) -band 255)
+}
+
 # Take the shape and a run index, never the run itself: passing a TextRange COM object as a
 # function argument hangs PowerShell 5.1.
 function Get-RunFormat($shape, $i) {
@@ -36,7 +43,7 @@ function Get-RunFormat($shape, $i) {
   [ordered]@{ start = $run.Start; length = $run.Length; text = $run.Text; font = $run.Font.Name; size = $run.Font.Size
               bold = [bool]$run.Font.Bold; italic = [bool]$run.Font.Italic; underline = [bool]$run.Font.Underline
               superscript = [bool]$run.Font.Superscript; subscript = [bool]$run.Font.Subscript
-              baselineOffset = $run.Font.BaselineOffset; color = $run.Font.Color.RGB
+              baselineOffset = $run.Font.BaselineOffset; color = (Get-Hex $run.Font.Color.RGB)
               link = ($run.ActionSettings(1).Hyperlink.Address + $run.ActionSettings(1).Hyperlink.SubAddress)
               hoverLink = ($run.ActionSettings(2).Hyperlink.Address + $run.ActionSettings(2).Hyperlink.SubAddress)
               clickAction = $run.ActionSettings(1).Action; hoverAction = $run.ActionSettings(2).Action }

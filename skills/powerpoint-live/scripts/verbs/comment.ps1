@@ -24,5 +24,5 @@ try {
   if ($got.text -cne $a.text -or $countAfter -ne $countBefore + 1) {
     Fail 5 "comment read back as '$($got.text)' with $countAfter comments on the slide (was $countBefore); expected '$($a.text)' and one more. Check the Comments pane and delete a wrong comment by hand."
   }
-  [ordered]@{ comment = $got; commentsBefore = $countBefore; commentsAfter = $countAfter } | ConvertTo-Json
+  [ordered]@{ comment = $got; commentsBefore = $countBefore; commentsAfter = $countAfter } | ConvertTo-Json -Compress
 } catch { Fail 1 "unexpected error: $($_.Exception.Message)" }

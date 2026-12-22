@@ -22,16 +22,23 @@ else
     aarch64|arm64) image=mcr.microsoft.com/powershell:7.4-mariner-2.0-arm64;;
     *) echo "no pwsh and no PowerShell image for $(uname -m)" >&2; fails=1; exit 1;;
   esac
-  pwsh_cmd=(docker run --rm -i "$image" pwsh)
+  pwsh_cmd=(docker run --rm -i --init "$image" pwsh)   # --init: a timeout's TERM reaches pwsh
 fi
-# The stub saves argv (NUL-separated) and stdin of its last call; STUB_RECORD_ONLY=1 skips PowerShell.
+# The stub saves argv (NUL-separated) and stdin of its last call; STUB_RECORD_ONLY=1 skips PowerShell,
+# printing STUB_STDOUT and writing a file named STUB_WRITE into the directory the JSON's `out` names.
 mkdir "$work/bin"
 { echo '#!/usr/bin/env bash'
-  echo "printf '%s\0' \"\$@\" > '$work/argv'; cat > '$work/stdin'"
-  echo '[[ ${STUB_RECORD_ONLY:-} == 1 ]] && exit 0'
-  printf '%q ' "${pwsh_cmd[@]}"; echo "\"\$@\" < '$work/stdin'"
+  # Its own copy of stdin, so concurrent runs do not read each other's.
+  echo "printf '%s\0' \"\$@\" > '$work/argv'; cat > '$work/stdin.'\$\$; cp '$work/stdin.'\$\$ '$work/stdin'"
+  echo "if [[ \${STUB_RECORD_ONLY:-} == 1 ]]; then"
+  echo "  [[ -n \${STUB_WRITE:-} ]] && printf png > \"\$(sed -n 2p '$work/stdin' | base64 -d | jq -r .out)/\$STUB_WRITE\""
+  echo "  printf '%s' \"\${STUB_STDOUT:-}\"; exit 0"
+  echo "fi"
+  printf '%q ' "${pwsh_cmd[@]}"; echo "\"\$@\" < '$work/stdin.'\$\$"
 } > "$work/bin/powershell.exe"
 chmod +x "$work/bin/powershell.exe"
+# wslpath stub (the real one exists only in WSL): Linux paths stand in for Windows ones.
+printf '#!/usr/bin/env bash\nprintf "%%s\\n" "${@: -1}"\n' > "$work/bin/wslpath"; chmod +x "$work/bin/wslpath"
 export PATH="$work/bin:$PATH"
 
 # Calls that give ps-run no stdin close it, so a ps-run that stops piping fails here instead of hanging.
@@ -54,8 +61,18 @@ export STUB_RECORD_ONLY=1
 rm -f "$work/argv"; "$here/ps-run" '{}' "$small" </dev/null; cp "$work/argv" "$work/argv1"
 rm -f "$work/argv"; "$here/ps-run" '{}' "$large" </dev/null; cp "$work/argv" "$work/argv2"
 rm -f "$work/argv"; "$here/ps-run" - "$small" <<<"$big_json"; cp "$work/argv" "$work/argv3"
-cmp -s "$work/argv1" "$work/argv2" && cmp -s "$work/argv1" "$work/argv3"
-check "the command line is the same for small and large bodies and arguments" $?
+# argv with the launcher decoded and its random tag line dropped; the tag itself goes to <file>.tag.
+untag() {
+  tr '\0' '\n' <"$1" | while IFS= read -r arg; do
+    if [[ $arg == -* || $arg == powershell.exe || $arg == Text ]]; then echo "$arg"
+    else base64 -d <<<"$arg" | iconv -f UTF-16LE -t UTF-8 | tee >(sed -n 's/^# ps-run tag //p' >"$1.tag") | sed '/^# ps-run tag /d'; fi
+  done
+}
+for i in 1 2 3; do untag "$work/argv$i" > "$work/plain$i"; done
+cmp -s "$work/plain1" "$work/plain2" && cmp -s "$work/plain1" "$work/plain3" && [[ $(wc -c <"$work/argv1") -eq $(wc -c <"$work/argv2") ]]
+check "the command line is the same for small and large bodies and arguments, apart from the run's tag" $?
+[[ $(cat "$work/argv1.tag") =~ ^[0-9a-f]{32}$ && $(cat "$work/argv1.tag") != $(cat "$work/argv2.tag") ]]
+check "each run's launcher carries its own random tag" $?
 
 sent() { # sent <find> <replace>: whether the JSON pptlive last sent carries exactly these texts
   sed -n 2p "$work/stdin" | base64 -d | jq -e --arg f "$1" --arg r "$2" '.find == $f and .replace == $r' >/dev/null
@@ -71,6 +88,82 @@ check "pptlive strips only one trailing LF and keeps a lone trailing CR" $?
 rm -f "$work/stdin"; printf 'ab\0cd' > "$work/nul"; printf 'x' > "$work/x"
 "$here/pptlive" read --deck d --find-file "$work/nul" --replace-file "$work/x" </dev/null 2>/dev/null; rc=$?
 [[ $rc -eq 1 && ! -e $work/stdin ]]; check "pptlive refuses a text file with a NUL byte" $?
+
+# --pairs-file and --order-file: one JSON document of the right shape is sent as JSON; anything else is refused
+# before PowerShell starts.
+sentjson() { sed -n 2p "$work/stdin" | base64 -d | jq -e "$@" >/dev/null; }   # sentjson [jq options] <filter>
+printf '\xEF\xBB\xBF[{"find":"a","replace":"b"}]\r\n' > "$work/pairs"
+"$here/pptlive" replace --deck d --pairs-file "$work/pairs" </dev/null; rc=$?
+[[ $rc -eq 0 ]] && sentjson '.pairs == [{find: "a", replace: "b"}] and .order == null'
+check "pptlive hands a pairs file with a BOM and CRLF to ps-run as JSON" $?
+printf '{"orderBefore":[1,2],"orderAfter":[2,1]}\n' > "$work/order"
+"$here/pptlive" reorder --deck d --order-file "$work/order" </dev/null; rc=$?
+[[ $rc -eq 0 ]] && sentjson '.order == {orderBefore: [1, 2], orderAfter: [2, 1]} and .pairs == null'
+check "pptlive hands an order file to ps-run as JSON" $?
+bad=0
+for t in '[]' '[{"find":"a"}]' '[{"find":"a","replace":"b"}] []' 'not json' $'[{"find":"a","replace":"caf\xe9"}]'; do
+  printf '%s' "$t" > "$work/pairs"; rm -f "$work/stdin"
+  "$here/pptlive" replace --deck d --pairs-file "$work/pairs" </dev/null 2>/dev/null; [[ $? -eq 1 && ! -e $work/stdin ]] || bad=1
+done
+for t in '{"orderBefore":[1],"orderAfter":["1"]}' '{"orderBefore":[1.5],"orderAfter":[1.5]}' '{"orderAfter":[1]}' '[1]'; do
+  printf '%s' "$t" > "$work/order"; rm -f "$work/stdin"
+  "$here/pptlive" reorder --deck d --order-file "$work/order" </dev/null 2>/dev/null; [[ $? -eq 1 && ! -e $work/stdin ]] || bad=1
+done
+printf '[{"find":"a","replace":"b"}]' > "$work/pairs"; rm -f "$work/stdin"
+"$here/pptlive" replace --deck d --pairs-file "$work/pairs" --find-file "$work/x" </dev/null 2>/dev/null; [[ $? -eq 1 && ! -e $work/stdin ]] || bad=1
+[[ $bad -eq 0 ]]; check "pptlive refuses malformed or non-UTF-8 pairs and order files, and --pairs-file with --find-file, before PowerShell starts" $?
+
+# draw's --spec-file and draw id, and undraw's --draw-id.
+printf '\xEF\xBB\xBF{"shapes":[{"type":"rect","name":"a"}]}\r\n' > "$work/spec"
+"$here/pptlive" draw --deck d --spec-file "$work/spec" </dev/null 2>"$work/e"; rc=$?
+id=$(sed -n 's/^pptlive: draw id \([0-9a-f]\{16\}\) .*/\1/p' "$work/e")
+[[ $rc -eq 0 && -n $id ]] && sentjson --arg id "$id" '.spec == {shapes: [{type: "rect", name: "a"}]} and .drawId == $id'
+check "pptlive draw hands the spec to ps-run as JSON, with a new draw id it announced on stderr first" $?
+"$here/pptlive" draw --deck d --spec-file "$work/spec" </dev/null 2>"$work/e2"
+[[ $(sed -n 's/^pptlive: draw id \([0-9a-f]*\) .*/\1/p' "$work/e2") != "$id" ]]; check "each draw gets its own draw id" $?
+"$here/pptlive" undraw --deck d --draw-id 0123456789ABCDEF </dev/null; rc=$?
+[[ $rc -eq 0 ]] && sentjson '.drawId == "0123456789abcdef"'; check "pptlive undraw sends --draw-id in lower case" $?
+bad=0
+for t in '{"shapes":[]}' '{"shapes":[{}],"extra":1}' '[{"type":"rect"}]' '{"shapes":{}}' 'not json'; do
+  printf '%s' "$t" > "$work/spec"; rm -f "$work/stdin"
+  "$here/pptlive" draw --deck d --spec-file "$work/spec" </dev/null 2>/dev/null; [[ $? -eq 1 && ! -e $work/stdin ]] || bad=1
+done
+printf '{"shapes":[{}]}' > "$work/spec"
+for args in "draw --deck d" "read --deck d --spec-file $work/spec" "draw --deck d --spec-file $work/spec --draw-id 0123456789abcdef" \
+            "undraw --deck d --draw-id 0123" "undraw --deck d --draw-id 0123456789abcdeg"; do
+  rm -f "$work/stdin"; "$here/pptlive" $args </dev/null 2>/dev/null; [[ $? -eq 1 && ! -e $work/stdin ]] || bad=1
+done
+[[ $bad -eq 0 ]]
+check "pptlive refuses a spec that is not {\"shapes\":[...]} alone, --spec-file off draw, --draw-id off undraw and a bad draw id, before PowerShell starts" $?
+
+# scratch: start sends a scratch token; stop takes only scratch tokens.
+"$here/scratch" start --deck d </dev/null; rc=$?
+[[ $rc -eq 0 ]] && sentjson '.action == "blank" and .deck == "d" and (.token | test("^pptlive-scratch-[0-9]+$"))'
+check "scratch start asks for a blank deck under a scratch token" $?
+bad=0
+for args in "stop pptlive-selftest-123" "stop ../pptlive-scratch-1" "stop" "start --deck" "begin"; do
+  rm -f "$work/stdin"; "$here/scratch" $args </dev/null 2>/dev/null; [[ $? -eq 1 && ! -e $work/stdin ]] || bad=1
+done
+[[ $bad -eq 0 ]]; check "scratch refuses any token but its own, and bad usage, before PowerShell starts" $?
+
+# --all and --out-dir: the checks before PowerShell starts, and how export --all publishes its directory.
+sentall() { sed -n 2p "$work/stdin" | base64 -d | jq -e '.all == true' >/dev/null; }
+"$here/pptlive" read --deck d --all </dev/null; rc=$?
+[[ $rc -eq 0 ]] && sentall; check "pptlive read --all sends all:true" $?
+rm -f "$work/stdin"; "$here/pptlive" read --deck d --all --slide-id 3 </dev/null 2>/dev/null; rc=$?
+[[ $rc -eq 1 && ! -e $work/stdin ]]; check "pptlive refuses --all with --slide-id before starting PowerShell" $?
+mkdir "$work/full"; printf keep > "$work/full/x"
+"$here/pptlive" export --deck d --all --out-dir "$work/full" </dev/null 2>/dev/null; rc=$?
+[[ $rc -eq 1 && ! -e $work/stdin && $(ls "$work/full") == x ]]; check "export --all refuses an existing directory, leaving it as it was" $?
+staged() { find "$work" -maxdepth 1 -name '.pptlive.*' | grep -q .; }
+two='[{"index":1,"slideId":256},{"index":2,"slideId":257}]'
+STUB_STDOUT=$two STUB_WRITE=slide-256.png "$here/pptlive" export --deck d --all --out-dir "$work/pngs" </dev/null 2>/dev/null; rc=$?
+[[ $rc -eq 1 && -e $work/stdin && ! -e $work/pngs ]] && sentall && ! staged
+check "export --all with a slide's PNG missing fails, creating no directory and leaving no staging" $?
+out=$(STUB_STDOUT=${two%%,\{*}] STUB_WRITE=slide-256.png "$here/pptlive" export --deck d --all --out-dir "$work/pngs" </dev/null); rc=$?
+[[ $rc -eq 0 && -s $work/pngs/slide-256.png ]] && ! staged &&
+  jq -e --arg p "$work\\pngs\\slide-256.png" '. == [{index:1,slideId:256,exported:$p}]' <<<"$out" >/dev/null
+check "export --all moves its PNGs into a new directory and lists them" $?
 unset STUB_RECORD_ONLY
 
 out=$("$here/ps-run" - "$echo_body" <<<"$big_json"); rc=$?
@@ -79,5 +172,26 @@ out=$("$here/ps-run" - "$echo_body" <<<"$big_json"); rc=$?
 streams="$work/streams.ps1"
 printf '%s\n' '[Console]::Out.Write("out1`r`n"); [Console]::Out.Flush()' '[Console]::Error.Write("err1`r`n")' 'exit 4' > "$streams"
 "$here/ps-run" '{}' "$streams" </dev/null >"$work/o" 2>"$work/e"; rc=$?
-[[ $rc -eq 4 && $(od -An -c "$work/o" | tr -s ' ') == ' o u t 1 \n e r r 1 \n' && ! -s $work/e ]]
-check "exit code passes through; stdout and stderr merge on stdout without CR" $?
+[[ $rc -eq 4 && $(od -An -c "$work/o" | tr -s ' ') == ' o u t 1 \n' && $(od -An -c "$work/e" | tr -s ' ') == ' e r r 1 \n' ]]
+check "exit code passes through; stdout and stderr stay apart, without CR" $?
+
+PS_RUN_TIMEOUT=0 "$here/ps-run" '{}' "$small" </dev/null 2>"$work/e"; rc=$?
+[[ $rc -eq 1 && $(cat "$work/e") == *PS_RUN_TIMEOUT* ]]; check "a bad PS_RUN_TIMEOUT is refused" $?
+
+# Timeouts. Where powershell.exe is real, a second run with a longer limit must survive the first's
+# cleanup, and the timed-out run's own process must be gone.
+sleeper="$work/sleep.ps1"   # names its own process on stderr, so the test can check it independently
+printf '[Console]::Error.WriteLine("pid $PID"); [Console]::Error.Flush()\nStart-Sleep -Seconds 60\n"not reached"\n' > "$sleeper"
+napper="$work/nap.ps1"; printf 'Start-Sleep -Seconds 20\n"woke"\n' > "$napper"
+[[ -n $real ]] && { PS_RUN_TIMEOUT=90 "$here/ps-run" '{}' "$napper" </dev/null >"$work/nap.out" 2>&1; echo $? >"$work/nap.rc"; } &
+started=$SECONDS
+PS_RUN_TIMEOUT=5 "$here/ps-run" '{}' "$sleeper" </dev/null >"$work/o" 2>"$work/e"; rc=$?
+[[ $rc -eq 124 && ! -s $work/o && $(cat "$work/e") == *"timed out after 5 s"* && $((SECONDS - started)) -lt 60 ]]
+check "a run past PS_RUN_TIMEOUT is stopped and exits 124 with a message on stderr" $?
+if [[ -n $real ]]; then
+  wait
+  [[ $(cat "$work/nap.rc") == 0 && $(cat "$work/nap.out") == woke ]]; check "the timeout stops only its own run" $?
+  id=$(sed -n 's/^pid \([0-9]\+\)$/\1/p' "$work/e")
+  [[ -n $id ]] && powershell.exe -NoProfile -Command "if (Get-Process -Id $id -ErrorAction SilentlyContinue) { exit 1 }" </dev/null
+  check "the timed-out process is gone (stopped, or already ended by WSL)" $?
+fi

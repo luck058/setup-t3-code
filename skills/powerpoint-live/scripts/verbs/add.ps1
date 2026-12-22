@@ -32,5 +32,5 @@ try {
   if (($orderAfter -join ',') -ne ($expected -join ',') -or $got.key -ne $want.key) {
     Fail 5 "the new slide's position or layout is not as expected (order $($expected -join ','), layout '$($want.name)' at master/position $($want.key), got $($got.key)); nothing was removed, inspect the deck. $($report | ConvertTo-Json -Compress)"
   }
-  $report | ConvertTo-Json
+  $report | ConvertTo-Json -Compress
 } catch { Fail 1 "unexpected error: $($_.Exception.Message)" }
