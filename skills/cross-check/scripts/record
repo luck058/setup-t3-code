@@ -10,11 +10,16 @@ State lives in $AGENT_COLLAB_HOME, else $XDG_STATE_HOME/agent-collab, else
                                   its brief (<call>.brief.md) and the draft
                                   answer or plan before review (<call>.draft.md)
 
+In the repo itself, `result` keeps a snapshot commit of the reviewed tree under
+refs/agent-collab/snapshots/, for `record complexity`. That command needs lizard
+(see README) and reports its absence instead of failing.
+
 Exit codes: 0 ok, 2 bad input, 3 a cap blocks the call (ask the owner),
 4 the checkout changed while the checker ran.
 """
 
 import argparse
+import csv
 import datetime
 import hashlib
 import json
@@ -22,13 +27,15 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
 from collections import Counter, defaultdict
 from pathlib import Path
 
 TASK_CAP = 5
 SELF_PER_PHASE = 1
 MODES = ("blind", "audit", "falsify")
-OUTCOMES = ("fixed", "rebutted", "accepted", "declined")
+OUTCOMES = ("fixed", "rebutted", "accepted", "declined", "declined-unlikely")
+LIKELIHOODS = ("routine", "occasional", "rare", "contrived")
 
 
 def state_dir() -> Path:
@@ -43,24 +50,30 @@ def fail(code: int, message: str):
     sys.exit(code)
 
 
-def git(*args: str) -> str:
-    return git_bytes(*args).decode(errors="replace")
+def git(*args: str, env: dict | None = None) -> str:
+    return git_bytes(*args, env=env).decode(errors="replace")
 
 
-def git_bytes(*args: str) -> bytes:
+def git_bytes(*args: str, env: dict | None = None) -> bytes:
     try:
-        return subprocess.run(["git", *args], capture_output=True, check=True).stdout
+        return subprocess.run(["git", *args], capture_output=True, check=True, env=env).stdout
     except (subprocess.CalledProcessError, FileNotFoundError):
         return b""
 
 
+def git_ok(*args: str, env: dict | None = None) -> bool:
+    """For git commands that print nothing on success; git's own error goes to stderr."""
+    return subprocess.run(["git", *args], stdout=subprocess.DEVNULL, env=env).returncode == 0
+
+
 def repo_name() -> str:
-    # The first entry is the main checkout, so a task run in a linked
-    # worktree is keyed by its repo's name, not the worktree folder's.
-    first = git("worktree", "list", "--porcelain").partition("\n")[0]
-    if first.startswith("worktree "):
-        return Path(first.removeprefix("worktree ")).name
-    return "no-repo"
+    # Every worktree of a repo shares its common dir (<main checkout>/.git, or
+    # a bare repo itself), so a task run in a linked worktree gets the repo's name.
+    common = git("rev-parse", "--path-format=absolute", "--git-common-dir").strip()
+    if not common:
+        return "no-repo"
+    path = Path(common)
+    return path.parent.name if path.name == ".git" else path.name
 
 
 def checkout_state() -> dict:
@@ -83,6 +96,34 @@ def checkout_state() -> dict:
     return {"head": git("rev-parse", "HEAD").strip(), "tree": digest.hexdigest()}
 
 
+def worktree_tree() -> str:
+    """The tree `git add -A` would make, built in a copy of the index so the real one stays as it is."""
+    if git("rev-parse", "--is-inside-work-tree").strip() != "true":
+        return ""
+    index = Path(git("rev-parse", "--path-format=absolute", "--git-path", "index").strip())
+    with tempfile.TemporaryDirectory() as tmp:
+        env = {**os.environ, "GIT_INDEX_FILE": str(Path(tmp) / "index")}
+        if index.is_file():
+            shutil.copyfile(index, env["GIT_INDEX_FILE"])
+        if not git_ok("add", "-A", env=env):
+            return ""
+        return git("write-tree", env=env).strip()
+
+
+def snapshot(key: str, call: str) -> str | None:
+    """Commit the working tree and keep it from garbage collection; None if git can't."""
+    tree = worktree_tree()
+    if not tree:
+        return None
+    head = git("rev-parse", "--verify", "--quiet", "HEAD").strip()
+    commit = git("-c", "user.name=agent-collab", "-c", "user.email=agent-collab@localhost",
+                 "commit-tree", "--no-gpg-sign", tree, *(["-p", head] if head else []),
+                 "-m", f"agent-collab snapshot {key} {call}").strip()
+    if commit and git_ok("update-ref", f"refs/agent-collab/snapshots/{commit}", commit):
+        return commit
+    return None
+
+
 def now() -> str:
     return datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
 
@@ -90,7 +131,14 @@ def now() -> str:
 def task_key(args) -> str:
     if "/" in args.task or args.task.startswith("."):
         fail(2, "--task is a slug: no slashes, no leading dot")
-    return f"{args.repo or repo_name()}/{args.task}"
+    if args.repo:
+        return f"{args.repo}/{args.task}"
+    key = f"{repo_name()}/{args.task}"
+    # Before #34, a task run in a linked worktree was keyed by the worktree's folder.
+    legacy = f"{Path(git('rev-parse', '--show-toplevel').strip()).name or 'no-repo'}/{args.task}"
+    if not (task_dir(key) / "record.md").exists() and (task_dir(legacy) / "record.md").exists():
+        return legacy
+    return key
 
 
 def task_dir(key: str) -> Path:
@@ -157,6 +205,7 @@ def cmd_call(args):
         if any(c.get("retry_of") == args.retry_of for c in calls.values()):
             fail(3, f"{args.retry_of} was already retried once: the review is missing")
         args.mode, args.phase, args.origin = original["mode"], original["phase"], original["origin"]
+        args.round = original.get("round")
     if args.reconsider_of:
         if args.reconsider_of not in calls:
             fail(2, f"no call {args.reconsider_of} in this task")
@@ -164,6 +213,8 @@ def cmd_call(args):
             fail(3, f"{args.reconsider_of} was already reconsidered once: the owner decides")
     if not (args.mode and args.phase and args.origin):
         fail(2, "--mode, --phase and --origin are required")
+    if args.round is not None and args.round < 1:
+        fail(2, "--round counts from 1")
     if args.origin == "self" and not args.retry_of and not args.why:
         fail(2, "--why is required: what result would change your next action?")
 
@@ -180,13 +231,14 @@ def cmd_call(args):
     call_id = f"c{len(calls) + 1:02d}"
     event = {
         "type": "call", "task": key, "call": call_id, "mode": args.mode,
-        "phase": args.phase, "origin": args.origin, "why": args.why,
+        "phase": args.phase, "round": args.round, "origin": args.origin, "why": args.why,
         "retry_of": args.retry_of, "reconsider_of": args.reconsider_of,
         "owner_approved": args.owner_approved, "checkout": checkout_state(),
     }
     extra = f" retry of {args.retry_of}" if args.retry_of else ""
     extra += f" reconsiders {args.reconsider_of}" if args.reconsider_of else ""
-    append(event, f"- {now()} {call_id} {args.mode} ({args.origin}, phase {args.phase})"
+    round_text = f", round {args.round}" if args.round else ""
+    append(event, f"- {now()} {call_id} {args.mode} ({args.origin}, phase {args.phase}{round_text})"
                   f"{extra}: {args.why or {'owner': 'requested by owner', 'gate': 'pipeline gate'}.get(args.origin, '')}")
     print(call_id)
 
@@ -202,6 +254,8 @@ def cmd_result(args):
         fail(2, f"{args.call} already has a result")
     if args.status == "ok" and (not args.report or args.findings is None):
         fail(2, "an ok result needs --report and --findings (count of blocker and should findings)")
+    if call["mode"] == "blind" and args.status == "ok" and args.findings != 0:
+        fail(2, "a blind result logs --findings 0: a blind reply has no findings to dispose")
     copies = {"report": (args.report, f"{args.call}.md"),
               "brief": (args.brief, f"{args.call}.brief.md"),
               "draft": (args.draft, f"{args.call}.draft.md")}
@@ -212,10 +266,12 @@ def cmd_result(args):
         if name:
             shutil.copyfile(name, task_dir(key) / "reports" / target)
     changed = checkout_state() != call["checkout"]
+    snap = snapshot(key, args.call) if args.status == "ok" and not changed else None
     append({"type": "result", "task": key, "call": args.call, "status": args.status,
-            "findings": args.findings, "checkout_changed": changed},
+            "findings": args.findings, "checkout_changed": changed, "snapshot": snap},
            f"- {now()} {args.call} result: {args.status}"
            + (f", {args.findings} blocker/should finding(s)" if args.findings is not None else "")
+           + (f", snapshot {snap[:12]}" if snap else "")
            + (" — CHECKOUT CHANGED during review" if changed else ""))
     if changed:
         fail(4, "the checkout changed while the checker ran: inspect `git status` and "
@@ -229,18 +285,33 @@ def cmd_dispose(args):
     rows = events(key)
     if args.call not in calls_of(rows):
         fail(2, f"no call {args.call} in this task")
+    findings = [f.strip() for f in args.finding.split(",")]
+    if not all(findings):
+        fail(2, "--finding has an empty ID")
     if args.outcome == "declined" and args.severity != "nit":
         fail(2, "only a nit can be declined; rebut it with evidence, fix it, "
                 "or have the owner accept it")
+    if args.outcome == "declined-unlikely" and (
+            args.likelihood not in ("rare", "contrived") or args.adds_complexity != "yes"
+            or not args.trigger):
+        fail(2, "declined-unlikely needs --likelihood rare or contrived, --adds-complexity yes "
+                "and --trigger; otherwise fix it, rebut it, or have the owner accept it")
     if args.settled_by and args.outcome != "rebutted":
         fail(2, "--settled-by goes with --outcome rebutted; if the rebuttal failed, "
                 "dispose the finding again as fixed or accepted")
     settled = f" (settled by {args.settled_by})" if args.settled_by else ""
-    append({"type": "dispose", "task": key, "call": args.call, "finding": args.finding,
-            "severity": args.severity, "outcome": args.outcome, "note": args.note,
-            "settled_by": args.settled_by},
-           f"- {now()} {args.call}/{args.finding} [{args.severity}] {args.outcome}{settled}: "
-           f"{args.note}")
+    details = [args.likelihood,
+               {"yes": "adds complexity", "no": "adds no complexity"}.get(args.adds_complexity),
+               args.trigger and f"trigger: {args.trigger}"]
+    details_text = "; ".join(d for d in details if d)
+    details_text = f" ({details_text})" if details_text else ""
+    for finding in findings:
+        append({"type": "dispose", "task": key, "call": args.call, "finding": finding,
+                "severity": args.severity, "outcome": args.outcome, "note": args.note,
+                "settled_by": args.settled_by, "likelihood": args.likelihood,
+                "adds_complexity": args.adds_complexity, "trigger": args.trigger},
+               f"- {now()} {args.call}/{finding} [{args.severity}] {args.outcome}{settled}"
+               f"{details_text}: {args.note}")
 
 
 def cmd_summary(args):
@@ -263,7 +334,8 @@ def cmd_summary(args):
         nits = Counter(d["outcome"] for d in disposed[cid].values() if d["severity"] == "nit")
         rebutted = [d["finding"] for d in material
                     if d["outcome"] == "rebutted" and not d.get("settled_by")]
-        line = f"  {cid} {c['mode']} ({c['origin']}, {c['phase']}): {status}"
+        round_text = f", round {c['round']}" if c.get("round") else ""
+        line = f"  {cid} {c['mode']} ({c['origin']}, {c['phase']}{round_text}): {status}"
         if res and res.get("findings") is not None:
             open_count = res["findings"] - len(material)
             line += f", {res['findings']} blocker/should finding(s)"
@@ -291,38 +363,112 @@ def cmd_summary(args):
 def cmd_stats(args):
     rows = events()
     calls = {(r["task"], r["call"]): r for r in rows if r["type"] == "call"}
-    per = defaultdict(Counter)
-    for (task, cid), c in calls.items():
-        per[c["mode"]]["calls"] += 1
-    for r in rows:
-        mode = calls.get((r["task"], r.get("call")), {}).get("mode")
-        if not mode:
-            continue
-        if r["type"] == "result":
-            per[mode]["failed" if r["status"] == "failed" else "ok"] += 1
-            per[mode]["findings"] += r.get("findings") or 0
     latest = {}
     for r in rows:
         if r["type"] == "dispose":
             latest[(r["task"], r["call"], r["finding"])] = r
-    for (task, cid, _), r in latest.items():
-        mode = calls.get((task, cid), {}).get("mode")
-        if not mode:
-            continue
-        # `findings` counts only blocker and should, so nits stay out of the outcomes.
-        if r["severity"] == "nit":
-            per[mode]["nits"] += 1
-            continue
-        unsettled = r["outcome"] == "rebutted" and not r.get("settled_by")
-        per[mode]["disputed" if unsettled else r["outcome"]] += 1
-    cols = ["calls", "ok", "failed", "findings", "fixed", "rebutted", "accepted",
+
+    def tally(group) -> dict[str, Counter]:
+        """Counts per group(call, disposition); a group that returns None for a call skips call counts."""
+        per = defaultdict(Counter)
+        for r in rows:
+            c = calls.get((r["task"], r.get("call")))
+            key = c and group(c, None)
+            if r["type"] == "call" and key:
+                per[key]["calls"] += 1
+            elif r["type"] == "result" and key:
+                per[key]["failed" if r["status"] == "failed" else "ok"] += 1
+                per[key]["findings"] += r.get("findings") or 0
+        for d in latest.values():
+            c = calls.get((d["task"], d["call"]))
+            if not c:
+                continue
+            key = group(c, d)
+            # `findings` counts only blocker and should, so nits stay out of the outcomes.
+            if d["severity"] == "nit":
+                per[key]["nits"] += 1
+            elif d["outcome"] == "rebutted" and not d.get("settled_by"):
+                per[key]["disputed"] += 1
+            else:
+                per[key][{"declined-unlikely": "unlikely"}.get(d["outcome"], d["outcome"])] += 1
+        return per
+
+    cols = ["calls", "ok", "failed", "findings", "fixed", "rebutted", "accepted", "unlikely",
             "disputed", "nits"]
-    print("mode     " + " ".join(f"{c:>9}" for c in cols))
-    for mode in MODES:
-        print(f"{mode:<9}" + " ".join(f"{per[mode][c]:>9}" for c in cols))
+    by_round = tally(lambda c, d: str(c.get("round") or "unknown"))
+    tables = (
+        ("mode", tally(lambda c, d: c["mode"]), MODES, cols),
+        ("round", by_round, sorted(by_round, key=lambda k: (k == "unknown", k.zfill(4))), cols),
+        # Likelihood belongs to a disposition, so this table has no call counts.
+        ("likelihood", tally(lambda c, d: d and (d.get("likelihood") or "unknown")),
+         (*LIKELIHOODS, "unknown"), cols[4:]),
+    )
+    for title, per, keys, shown in tables:
+        print(f"{title:<11}" + " ".join(f"{c:>9}" for c in shown))
+        for k in keys:
+            print(f"{k:<11}" + " ".join(f"{per[k][c]:>9}" for c in shown))
+        print()
     print("Outcomes cover blocker and should findings; nits = nits disposed. "
           "Real findings = fixed + accepted. False alarms = rebutted (settled). "
-          "Disputed = rebutted, not yet settled.")
+          "Unlikely = declined as unlikely. Disputed = rebutted, not yet settled. "
+          "Unknown = not recorded (older records).")
+
+
+def file_ccn(lizard: str, rev: str, path: str) -> int | None:
+    """Summed cyclomatic complexity of one file at rev; None if lizard finds no function."""
+    with tempfile.TemporaryDirectory() as tmp:
+        (Path(tmp) / f"file{Path(path).suffix}").write_bytes(git_bytes("show", f"{rev}:{path}"))
+        # Directory mode reads only languages lizard knows: given as an explicit
+        # file, shell or Markdown would be parsed as C. One file per run, as lizard
+        # skips content it has already seen in a run.
+        out = subprocess.run([lizard, "--csv", tmp], capture_output=True, text=True).stdout
+    rows = [row for row in csv.reader(out.splitlines()) if len(row) > 6]
+    return sum(int(row[1]) for row in rows) if rows else None
+
+
+def cmd_complexity(args):
+    key = task_key(args)
+    require_task(key)
+    result = next((r for r in events(key) if r["type"] == "result" and r["call"] == args.call), {})
+    snap = result.get("snapshot")
+    if not snap or not git("rev-parse", "--verify", "--quiet", f"{snap}^{{commit}}"):
+        fail(2, f"{args.call} has no snapshot in this repo: one is kept only for an ok "
+                "result with an unchanged checkout, in the checkout's own repo")
+    lizard = shutil.which("lizard")
+    if not lizard:
+        print("lizard not installed: branch-count signal unavailable (see README)")
+        return
+    tree = worktree_tree()
+    if not tree:
+        fail(2, "run this inside the task's checkout")
+    # Pair each file before with itself after, a renamed file with its new path.
+    diff = subprocess.run(["git", "diff", "-z", "--name-status", "-M", "--no-relative", snap, tree],
+                          capture_output=True)
+    if diff.returncode:
+        fail(2, "git diff failed: " + diff.stderr.decode(errors="replace").strip())
+    tokens = [os.fsdecode(t) for t in diff.stdout.split(b"\0")[:-1]]
+    pairs = []
+    while tokens:
+        status, old = tokens.pop(0), tokens.pop(0)
+        pairs.append((old, tokens.pop(0) if status.startswith("R") else old))
+    if not pairs:
+        print(f"no changed files since {args.call}")
+        return
+    print(f"complexity since {args.call} (snapshot {snap[:12]}):")
+    unmeasured, rose = [], 0
+    for old, new in pairs:
+        label = old if old == new else f"{old} => {new}"
+        before, after = file_ccn(lizard, snap, old), file_ccn(lizard, tree, new)
+        if before is None and after is None:
+            unmeasured.append(label)
+            continue
+        delta = (after or 0) - (before or 0)
+        rose += delta > 0
+        print(f"  {label}  {before or 0} -> {after or 0}" + (f"  ({delta:+d})" if delta else ""))
+    if unmeasured:
+        print("unmeasured: " + ", ".join(unmeasured))
+    print(f"NEW CASE: summed complexity rose in {rose} file(s)" if rose
+          else "no file's summed complexity rose")
 
 
 def main():
@@ -344,6 +490,7 @@ def main():
     s.add_argument("--mode", choices=MODES)
     s.add_argument("--phase", help="research, implementation, debugging, redesign, ...")
     s.add_argument("--origin", choices=("owner", "gate", "self"))
+    s.add_argument("--round", type=int, help="review round of this phase, from 1")
     s.add_argument("--why", help="what result would change your next action")
     s.add_argument("--retry-of", metavar="CALL")
     s.add_argument("--reconsider-of", metavar="CALL")
@@ -360,20 +507,28 @@ def main():
     s.add_argument("--draft", help="file holding your answer or plan before the review")
     s.set_defaults(func=cmd_result)
 
-    s = task_cmd("dispose", "record the disposition of one finding")
+    s = task_cmd("dispose", "record the disposition of one or more findings")
     s.add_argument("--call", required=True)
-    s.add_argument("--finding", required=True)
+    s.add_argument("--finding", required=True, help="finding ID, or IDs joined by commas")
     s.add_argument("--severity", required=True, choices=("blocker", "should", "nit"))
     s.add_argument("--outcome", required=True, choices=OUTCOMES)
     s.add_argument("--note", required=True, help="the evidence")
     s.add_argument("--settled-by", choices=("checker", "owner"),
                    help="with --outcome rebutted: who accepted the rebuttal")
+    s.add_argument("--likelihood", choices=LIKELIHOODS)
+    s.add_argument("--adds-complexity", choices=("yes", "no"),
+                   help="whether the smallest fix adds complexity")
+    s.add_argument("--trigger", help="what has to happen for the finding to occur")
     s.set_defaults(func=cmd_dispose)
 
     s = task_cmd("summary", "summarise one task")
     s.set_defaults(func=cmd_summary)
 
-    s = sub.add_parser("stats", help="per-mode value across all tasks")
+    s = task_cmd("complexity", "compare a call's snapshot with the current tree (lizard)")
+    s.add_argument("--call", required=True)
+    s.set_defaults(func=cmd_complexity)
+
+    s = sub.add_parser("stats", help="value per mode, round and likelihood across all tasks")
     s.set_defaults(func=cmd_stats)
 
     args = p.parse_args()

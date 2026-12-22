@@ -33,6 +33,20 @@ kept. The merge goes one way: after changing a shared setting in the T3 Code UI,
 copy it into `t3/settings.json`, then re-run the installer on your other machines.
 If T3 Code is running, restart it to load the merged settings.
 
+## lizard (both profiles)
+
+`record complexity` in the cross-check skill counts branches with
+[lizard](https://github.com/terryyin/lizard). Without it, `record` still works
+and says lizard is missing. Install it once per machine, without sudo (on
+Ubuntu, `python3 -m venv` may need `sudo apt install python3-venv` first):
+
+```bash
+python3 -m venv ~/.local/share/lizard
+~/.local/share/lizard/bin/pip install lizard==1.26.1
+mkdir -p ~/.local/bin
+ln -sf ~/.local/share/lizard/bin/lizard ~/.local/bin/lizard
+```
+
 ## credit-guard (work profile)
 
 The work profile installs the [credit-guard](https://github.com/trungjason/claude-credit-guard)

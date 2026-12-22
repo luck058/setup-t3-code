@@ -54,7 +54,7 @@ AGENTS.md override these.
    record start --task <slug> --title "<one line>"          # once per task
    record call --task <slug> --mode blind|audit|falsify \
      --phase <phase> --origin owner|gate|self --why "<step 1 line>" \
-     [--retry-of <call>] [--reconsider-of <call>] [--owner-approved]
+     [--round <n>] [--retry-of <call>] [--reconsider-of <call>] [--owner-approved]
    ```
 
    `call` prints a call id. If exit code 3 reports the task or phase cap, ask
@@ -115,13 +115,18 @@ AGENTS.md override these.
    change (exit 4), find out who made it, since you or the owner may have,
    revert anything the checker wrote, and tell the owner. That review does
    not count for a gate: rerun it with `--retry-of <call>`.
+   An ok result with an unchanged checkout also keeps a snapshot commit of
+   the reviewed tree. `record complexity --task <slug> --call <id>` compares
+   each changed file's summed cyclomatic complexity (lizard) in that snapshot
+   with the current tree.
 7. **Disposition every finding** with evidence, then log it:
 
    ```bash
-   record dispose --task <slug> --call <id> --finding <F1> \
+   record dispose --task <slug> --call <id> --finding <F1>[,<F2>...] \
      --severity blocker|should|nit \
-     --outcome fixed|rebutted|accepted|declined --note "<evidence>" \
-     [--settled-by checker|owner]
+     --outcome fixed|rebutted|accepted|declined|declined-unlikely --note "<evidence>" \
+     [--settled-by checker|owner] [--likelihood routine|occasional|rare|contrived] \
+     [--adds-complexity yes|no] [--trigger "<what makes it happen>"]
    ```
 
    `--severity` is the checker's severity. If you think a finding is rated
@@ -179,10 +184,12 @@ None of these is approval.
 
 ## Measuring value
 
-`record stats` shows calls, findings and outcomes per mode across all tasks.
+`record stats` shows calls, findings and outcomes per mode, per round and
+per likelihood across all tasks.
 It uses each finding's latest outcome. Outcomes count blocker and should
 findings only; nits show only as a count. `fixed` and `accepted` count as real
-findings, settled rebuttals as false alarms, and unsettled ones as disputed.
+findings, settled rebuttals as false alarms, unsettled ones as disputed,
+and `declined-unlikely` apart from all three.
 A mode that keeps producing false alarms or nothing at all should be retired.
 
 ---
