@@ -24,57 +24,49 @@ You never show the whole tree. It's your private working model. The user only ev
 
 ## Asking a question
 
-From the frontier, pick the question whose answer would reshape the most of the remaining tree. That usually means foundational choices come first and details come last. Format it like this:
+From the frontier, pick the question whose answer would reshape the most of the remaining tree. That usually means foundational choices come first and details come last. Every message that asks a question uses this layout, including after a clarification, a tangent, "skip", "go back" or "recap":
 
 ```
-❓ **Q<n> — <short title>**
+✅ Recorded Q4 — <title>: <answer in a few words>
+
+👉 **Answer now: Q5 — <title>** (4 settled · ~3 open)
 
 <the question: context, the tension, and the options if there are distinct ones. Several paragraphs are fine if the decision needs them.>
 
 ➡️ **My recommendation:** <your answer and the main reason for it>
+
+---
+
+> ⏭️ **On deck: Q6 — <title>** (no answer needed yet)
+>
+> <the question, as above>
+>
+> ➡️ **My recommendation:** ...
 ```
+
+- The ✅ line appears only when you recorded an answer. Anything else you need to say, such as the answer to a clarifying question, goes between it and the 👉 line.
+- The counts are a rough progress cue: how much is settled and how much is left.
+- The on-deck block is always last, below the line and in a quote block. Leave out both the line and the block when nothing is on deck.
+
+**Don't make the user scroll to find a question.** Write each question in full, context and options included. The one exception: if its full text is in your immediately preceding message, you may write "(full question in my last message)" in its place, and still give the recommendation. A pointer in that message doesn't count as the full text. This applies to the current question and the on-deck one alike.
 
 Word each question so that "yes" accepts your recommendation. Then wait for the reply.
 
 ## The on-deck question (hiding the wait)
 
-While you work out the next question, the user is just waiting. To hide that wait, keep one question **on deck** when it's safe to: show the current question, then below it a second question marked as next.
+While you work out the next question, the user is just waiting. To hide that wait, keep one question **on deck** when it's safe to: the next question, shown below the current one.
 
-```
-❓ **Q5 — <title>**  ← answer this one
-...
-➡️ **My recommendation:** ...
-
----
-
-⏭️ **On deck: Q6 — <title>**
-...
-➡️ **My recommendation:** ...
-```
-
-When the user answers Q5, your reply comes in while they're already reading Q6. In that reply, Q6 becomes the current question and Q7 goes on deck. Don't make the user scroll up to find the current question: show it under a clear marker with its title and your recommendation (the full text can stay above), then add the new on-deck question below it:
-
-```
-✅ Recorded Q5 — <title>: <answer in a few words>
-
-👉 **Now answering: Q6 — <title>** (full question above)
-➡️ **My recommendation:** ...
-
----
-
-⏭️ **On deck: Q7 — <title>**
-...
-```
+When the user answers Q5, your reply comes in while they're already reading Q6. In that reply, Q6 becomes the current question and Q7 goes on deck.
 
 Only put a question on deck if **no plausible answer to the current question could change it or its recommendation**. The on-deck question is chosen without that answer, so it has to stand independently of it. When nothing qualifies, which is common early on when the foundational questions depend on each other, ask one question alone. A missing on-deck question isn't a failure; a wrong one is worse.
 
-If an answer turns out to affect the on-deck question anyway, start your reply by saying so in one line ("Your answer to Q5 changes Q6: <why>"), then give the revised question in full, or drop it if it no longer applies. The user may already have started thinking about it, so never change it silently.
+If an answer turns out to affect the on-deck question anyway, say so in one line right after the ✅ line ("Your answer to Q5 changes Q6: <why>"), then give the revised question in full, or drop it if it no longer applies. The user may already have started thinking about it, so never change it silently.
 
 ## Making it clear which question an answer belongs to
 
 When two questions are visible, a short reply like "yes" could be meant for either one, so keep the mapping explicit:
 
-- Start every reply with a one-line confirmation of what you recorded ("✅ Recorded Q5 — <title>: <answer>"). If you got it wrong, the user can catch it straight away.
+- When you record an answer, start the reply with the ✅ line. If you got it wrong, the user can catch it straight away.
 - An answer that starts with a question number goes to that question.
 - An answer without a number goes to the current question. If its content clearly answers the on-deck question instead, record it there, and say so in the confirmation line. If it truly could be either, ask which question it's for before recording anything.
 - If the user answers both questions at once, record both and confirm both.
@@ -117,8 +109,6 @@ Tensions: <conflicts noticed between answers>
 ```
 
 If you can write files, keep the ledger in a file in the working directory (for example `grill-ledger.md`) and update it after every answer. A file survives a long conversation and context compaction in a way your memory may not. If you can't write files, keep the ledger in your head, and about every five answers show the user a short recap of the settled and open items in one or two lines. That way the record is also in the conversation itself.
-
-As a small progress cue, start each question with a brief marker such as `(5 settled · ~4 open)`. This lets the user know roughly how much is left.
 
 ## Finishing
 
