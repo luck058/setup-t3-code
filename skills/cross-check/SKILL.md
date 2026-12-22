@@ -57,6 +57,10 @@ AGENTS.md override these.
      [--round <n>] [--retry-of <call>] [--reconsider-of <call>] [--owner-approved]
    ```
 
+   `--round` is the review round of this plan or diff: 1 for its first
+   falsify call, one more for each later round. Pass it on every falsify
+   call.
+
    `call` prints a call id. If exit code 3 reports the task or phase cap, ask
    the owner for more calls. Pass `--owner-approved` on each call covered by
    that approval. The flag applies to one registration at a time.
@@ -69,11 +73,15 @@ AGENTS.md override these.
    that requires it pending.
 3. **Write the brief** from the mode's template. Fill every placeholder. Keep
    your opinions, preferences and confidence out of it, and avoid words like
-   "confirm", "obviously" or "we already established". Save it in the task
-   directory that `record start` printed, never in the checkout: the script
-   flags new files there as checker edits, and a blind checker can read
-   them. If you already have an answer or plan, save it there too, as it
-   stands, as the draft.
+   "confirm", "obviously" or "we already established". The usage context is
+   `personal machine, single owner`, or `work machine, single owner` when
+   your instructions name `cross-check-reviewer` as the checker (the work
+   profile). The risk tier is the one the owner confirmed for the task,
+   `normal` or `security-boundary`; otherwise `unconfirmed (strict)`. Save
+   the brief in the task directory that `record start` printed, never in
+   the checkout: the script flags new files there as checker edits, and a
+   blind checker can read them. If you already have an answer or plan, save
+   it there too, as it stands, as the draft.
 4. **Dispatch.** In T3 Code, call `orchestrator_capabilities`, then
    `delegate_task` with an explicit `target` (`providerInstanceId`, `model`
    and the effort option). Never send a provider-only target, because T3 then
@@ -90,11 +98,12 @@ AGENTS.md override these.
    the `git diff` and `git status --short` output for a diff review, and the
    files at the pinned commit for a pinned blind brief.
 5. **Wait at a gate.** Do nothing that depends on the result until it arrives
-   and every material finding is closed: fixed, accepted by the owner, or
-   rebutted and settled under Disputes below. That covers implementing a
-   reviewed plan and committing a reviewed diff. Do not edit the checkout
-   while a review runs. An Agent call that returns the reply has arrived;
-   otherwise end your turn and completion wakes you. Do not poll.
+   and every blocker and should finding is closed by a step 7 outcome (a
+   rebuttal only once settled under Disputes below). That covers
+   implementing a reviewed plan and committing a reviewed diff. Do not edit
+   the checkout while a review runs. An Agent call that returns the reply
+   has arrived; otherwise end your turn and completion wakes you. Do not
+   poll.
    Before ending your turn, tell the owner in one line what is being
    checked. Do not give your answer, plan or reasoning yet: the owner reads
    one answer, after the review.
@@ -109,6 +118,8 @@ AGENTS.md override these.
    record result --task <slug> --call <id> --status failed
    ```
 
+   A blind reply has no findings: log it with `--findings 0`.
+
    `result` stores the reply, brief and draft under the task's `reports/`,
    so the pre-review version stays viewable. The script compares HEAD, the
    working-tree diff and untracked files with their state at dispatch. On a
@@ -116,9 +127,15 @@ AGENTS.md override these.
    revert anything the checker wrote, and tell the owner. That review does
    not count for a gate: rerun it with `--retry-of <call>`.
    An ok result with an unchanged checkout also keeps a snapshot commit of
-   the reviewed tree. `record complexity --task <slug> --call <id>` compares
-   each changed file's summed cyclomatic complexity (lizard) in that snapshot
-   with the current tree.
+   the reviewed tree. After you have dealt with a diff review's findings,
+   before the next round or the commit, run
+   `record complexity --task <slug> --call <id>` for that review. It
+   compares each changed file's summed cyclomatic complexity (lizard) in
+   the snapshot with the current tree. For each file whose count rose
+   (the `NEW CASE` line counts them), say in the report which fix added
+   the case and why it was worth having. The count flags the round; step 7
+   still decides each finding. Report `unmeasured` files and a missing
+   lizard as such, not as no change.
 7. **Disposition every finding** with evidence, then log it:
 
    ```bash
@@ -129,17 +146,51 @@ AGENTS.md override these.
      [--adds-complexity yes|no] [--trigger "<what makes it happen>"]
    ```
 
-   `--severity` is the checker's severity. If you think a finding is rated
-   too high, rebut it with evidence; do not downgrade it to decline it.
+   `--severity` is the checker's severity. On every falsify finding pass
+   `--likelihood` and `--adds-complexity`. `declined-unlikely` also needs
+   `--trigger`, likelihood `rare` or `contrived` and `--adds-complexity
+   yes`; its `--note` is the one-line reason.
+
+   Decide each finding this way:
+
+   1. Check it yourself: the checker over-reports. If it is wrong, rebut it.
+   2. Judge likelihood against the owner's real workflow yourself,
+      starting from the checker's; where you differ, say why in `--note`.
+   3. Judge whether the smallest fix adds complexity from your own diff,
+      by the Complexity section of `briefs/falsify.md`, not by the
+      checker's claim.
+   4. Apply the table:
+
+      | Likelihood | Fix adds no complexity | Fix adds complexity |
+      |---|---|---|
+      | routine / occasional | fix | the smallest fix; name any larger fix in the report |
+      | rare / contrived | fix | `declined-unlikely` |
+
+   A finding with severe impact (as `briefs/falsify.md` defines blocker),
+   and every blocker and should in a task whose risk tier is
+   `security-boundary` or `unconfirmed`, cannot be `declined-unlikely`:
+   fix it, have the owner accept it, or settle a rebuttal. Nits take the
+   same test at every tier: fix those whose fix adds no complexity and
+   decline the rest (one call with `--finding F1,F2` is fine for findings
+   that share likelihood and complexity). A finding that an earlier fix
+   added complexity is a regression of that fix: judge that fix again by
+   this flow.
+
+   Tests: each assertion checks behaviour worth having, existing behaviour
+   included. No assertion pins down the behaviour of a declined fix; a
+   fixture may use a declined case's odd input only to assert supported
+   behaviour.
 
    - `fixed`: you made the change and verified it.
    - `rebutted`: you have counterevidence (file:line, test, output).
      "Out of scope" needs a reason why the stated consequence does not matter.
    - `accepted`: the **owner** accepts it as a residual risk. Never accept a
      risk on their behalf.
-   - `declined`: nits only. Your call is final.
+   - `declined`: nits only, by the test above. Your call is final.
+   - `declined-unlikely`: closes a blocker or should with no settlement
+     call. The owner can overrule it from the report; then fix it and log
+     the new outcome on the same finding.
 
-   Check each finding yourself: the checker over-reports.
    Never agree just to end the loop, and never drop a finding silently.
 8. **Report.** Write the full answer or explanation again, as it stands
    now, with every fixed or accepted finding folded in. It must stand alone:
@@ -150,6 +201,10 @@ AGENTS.md override these.
    - each finding's issue in plain words, its severity and outcome, with
      one line on what it changed or why it was rejected;
    - for a blind call, which of its ideas you took and which you dropped;
+   - a **Declined as unlikely** list: each finding's ID, trigger,
+     likelihood and one-line reason, so the owner can overrule it;
+   - larger fixes not taken, and each diff round's `record complexity`
+     result with the reasons step 6 asks for;
    - anything unresolved, with both sides in 2-3 lines each;
    - the call count (`record summary --task <slug>`) and the task's
      `reports/` directory.
@@ -164,7 +219,7 @@ the owner accepts the rebuttal, log it against the original call and finding
 with `record dispose ... --outcome rebutted --settled-by checker|owner`. If
 the checker still disagrees, or registration is still blocked after step 2,
 stop at "ready for you" and give the owner both sides in 2-3 lines each. If
-the rebuttal loses, fix the finding or have the owner accept it, and log that.
+the rebuttal loses, decide the finding by step 7 and log that.
 
 ## Unavailable checker
 
@@ -184,12 +239,13 @@ None of these is approval.
 
 ## Measuring value
 
-`record stats` shows calls, findings and outcomes per mode, per round and
-per likelihood across all tasks.
+`record stats` shows calls, findings and outcomes per mode and per round,
+and outcomes per likelihood, across all tasks.
 It uses each finding's latest outcome. Outcomes count blocker and should
 findings only; nits show only as a count. `fixed` and `accepted` count as real
 findings, settled rebuttals as false alarms, unsettled ones as disputed,
-and `declined-unlikely` apart from all three.
+and `declined-unlikely` apart from all three. Calls registered without
+`--round`, and dispositions without `--likelihood`, show as "unknown".
 A mode that keeps producing false alarms or nothing at all should be retired.
 
 ---
