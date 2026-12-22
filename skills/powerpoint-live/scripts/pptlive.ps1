@@ -38,15 +38,17 @@ function Get-Hex($rgb) {
 
 # Take the shape and a run index, never the run itself: passing a TextRange COM object as a
 # function argument hangs PowerShell 5.1.
+# Each sub-object is fetched once: every COM call costs about a millisecond, and reads list every run.
 function Get-RunFormat($shape, $i) {
   $run = $shape.TextFrame.TextRange.Runs($i)
-  [ordered]@{ start = $run.Start; length = $run.Length; text = $run.Text; font = $run.Font.Name; size = $run.Font.Size
-              bold = [bool]$run.Font.Bold; italic = [bool]$run.Font.Italic; underline = [bool]$run.Font.Underline
-              superscript = [bool]$run.Font.Superscript; subscript = [bool]$run.Font.Subscript
-              baselineOffset = $run.Font.BaselineOffset; color = (Get-Hex $run.Font.Color.RGB)
-              link = ($run.ActionSettings(1).Hyperlink.Address + $run.ActionSettings(1).Hyperlink.SubAddress)
-              hoverLink = ($run.ActionSettings(2).Hyperlink.Address + $run.ActionSettings(2).Hyperlink.SubAddress)
-              clickAction = $run.ActionSettings(1).Action; hoverAction = $run.ActionSettings(2).Action }
+  $font = $run.Font; $click = $run.ActionSettings(1); $hover = $run.ActionSettings(2)
+  $clickLink = $click.Hyperlink; $hoverLink = $hover.Hyperlink
+  [ordered]@{ start = $run.Start; length = $run.Length; text = $run.Text; font = $font.Name; size = $font.Size
+              bold = [bool]$font.Bold; italic = [bool]$font.Italic; underline = [bool]$font.Underline
+              superscript = [bool]$font.Superscript; subscript = [bool]$font.Subscript
+              baselineOffset = $font.BaselineOffset; color = (Get-Hex $font.Color.RGB)
+              link = ($clickLink.Address + $clickLink.SubAddress); hoverLink = ($hoverLink.Address + $hoverLink.SubAddress)
+              clickAction = $click.Action; hoverAction = $hover.Action }
 }
 function Get-Runs($shape) {
   $out = New-Object System.Collections.ArrayList
