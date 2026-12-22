@@ -372,8 +372,10 @@ out=$("$P" undraw --deck "$token-ro.pptx" --slide-id "$s3" --draw-id "$main" 2>&
 [[ $rc -eq 4 && $out == *read-only* ]]; check "undraw on a read-only deck refused" $?
 undraw --draw-id "$main" --shape-id "$round"; [[ $rc -eq 4 ]]; check "undraw with both --draw-id and --shape-id refused" $?
 undraw --draw-id "${main^^}"
+left=$(s3shapes 2>&1 | jq -c sort 2>&1); want=$(jq -cn "[$line, $untagged, $copy] | sort" 2>&1)
 [[ $rc -eq 0 ]] && jq -e "(.removed | map(.name) | sort) == [\"st-arrow\",\"st-line\",\"st-oval\",\"st-rect\",\"st-round\"] and (.copiesLeft | map(.id)) == [$copy]" <<<"$out" >/dev/null &&
-  [[ $(s3shapes | jq -c sort) == $(jq -cn "[$line, $untagged, $copy] | sort") ]]
+  [[ $left == "$want" ]]
+r=$?; out+=" | shapes left on the slide: $left, expected $want (original line $line, untagged $untagged, copy $copy)"; (exit $r)
 check "undraw --draw-id removes the rest of that draw, takes the id in any case, and leaves and reports the copy" $?
 undraw --draw-id "$main"; [[ $rc -eq 3 ]]; check "undraw of a draw id with nothing left exits 3" $?
 
