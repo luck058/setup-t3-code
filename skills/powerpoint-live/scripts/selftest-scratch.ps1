@@ -4,7 +4,10 @@
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
 $a = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($ARGS_B64)) | ConvertFrom-Json
-$app = [Runtime.InteropServices.Marshal]::GetActiveObject('PowerPoint.Application')
+try { $app = [Runtime.InteropServices.Marshal]::GetActiveObject('PowerPoint.Application') }
+catch {   # plain text, not CLIXML; selftest skips teardown on exit 2, since nothing was built
+  [Console]::Error.WriteLine("pptlive: cannot attach to a running PowerPoint (not running, or running with a different elevation): $($_.Exception.Message)"); exit 2
+}
 # One folder per run, named by the run's random token, so cleanup touches only this run's files.
 $root = Join-Path $env:TEMP $a.token
 # FullNames of this run's decks as PowerPoint reported them; cleanup closes only these ($env:TEMP may

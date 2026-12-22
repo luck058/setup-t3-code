@@ -29,7 +29,7 @@ check() {
   if [[ $2 -eq 0 ]]; then echo "PASS $1"; passes=$((passes+1))
   else
     local detail="(no output captured)"
-    [[ -v rc || -v out ]] && detail="rc=${rc:-?} output: $(head -c 300 <<<"${out:-}" | tr '\n' ' ')"
+    [[ -v rc || -v out ]] && detail="rc=${rc:-?} output: $(head -c 1000 <<<"${out:-}" | tr '\n' ' ')"
     echo "FAIL $1"; echo "     $detail"; failures+=("FAIL $1"$'\n'"     $detail"); fails=$((fails+1))
   fi
   unset rc out
@@ -44,7 +44,8 @@ teardown() {
 finish() {
   # A scratch deck the scratch cases did not get to stop.
   [[ -n ${stoken:-} ]] && "$here/scratch" stop "$stoken" >/dev/null 2>&1
-  teardown
+  # Exit 2: setup could not reach PowerPoint, so there is nothing to tear down.
+  if [[ ${setuprc:-} == 2 ]]; then rm -rf "$work"; else teardown; fi
   if (( fails )); then echo "Failures:"; printf '%s\n' "${failures[@]}"; fi
   echo "$passes passed, $fails failed"
   # Only a run that reached its last case passes (an interrupted run may have no failures yet).
@@ -56,7 +57,8 @@ finish() {
 trap finish EXIT
 
 out=$("$here/ps-run" "{\"action\":\"setup\",\"token\":\"$token\"}" "$here/selftest-scratch.ps1" 2>&1); rc=$?
-setup=$out
+setup=$out; setuprc=$rc
+[[ $setuprc -eq 2 ]] && out+=$'\n'"Start PowerPoint (not as administrator) with a deck open, then run selftest again."
 [[ $rc -eq 0 ]] && jq -e .slideId <<<"$setup" >/dev/null 2>&1; check "setup builds the scratch decks" $? || exit 1
 sid=$(jq -r .slideId <<<"$setup"); box=$(jq -r .shapeId <<<"$setup")
 two=$(jq -r .twoParagraphShapeId <<<"$setup"); empty=$(jq -r .emptyShapeId <<<"$setup"); edge=$(jq -r .edgeShapeId <<<"$setup")
@@ -94,8 +96,9 @@ jq -e ".shapes[] | select(.id==$line) | (.line | test(\"^[0-9A-F]{6}$\")) and (h
 check "a line shape has a line colour and no text margins" $?
 out=$("$P" read --deck "$token.pptx" --all 2>&1); rc=$?
 all=$out; bad=0
-for id in "$sid" "$s2" "$s3"; do
-  [[ $(jq -cS --argjson id "$id" '.[] | select(.slideId == $id)' <<<"$all") == $("$P" read --deck "$token.pptx" --slide-id "$id" | jq -cS .) ]] || bad=1
+for id in "$sid" "$s2" "$s3"; do   # on a mismatch, out shows the lines that differ
+  d=$(diff <(jq -S --argjson id "$id" '.[] | select(.slideId == $id)' <<<"$all" 2>&1) \
+           <("$P" read --deck "$token.pptx" --slide-id "$id" 2>&1 | jq -S . 2>&1)) || { bad=1; out="slide $id, < --all, > --slide-id: $d"; break; }
 done
 [[ $rc -eq 0 && $bad -eq 0 ]] && jq -e "map(.slideId) == [$sid,$s2,$s3]" <<<"$all" >/dev/null
 check "read --all gives every slide's detail in order, as read --slide-id does" $?
