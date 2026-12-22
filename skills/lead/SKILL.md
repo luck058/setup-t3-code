@@ -30,6 +30,15 @@ verbatim (the request, sources, git output): replace the owner's private
 conversations, transcripts, and contact or account details with
 `[personal detail removed]`. The owner's own words about the work are fine.
 
+**Every stop for the owner opens with a recap**: a hand-back, a question, a
+decision or a blocked gate. It comes after any `⚠️ Review missing` line and
+is three lines at most:
+
+- **Task:** what the owner asked, in one line they will recognise.
+- **Missing:** what is not done, not reviewed or not tested, or "nothing".
+- **Your actions:** what the owner must do, numbered (commands or
+  decisions), or "none".
+
 ## 0. Fit check
 
 - A question (advice, an explanation, a yes or no): answer it directly, say
@@ -189,6 +198,7 @@ Push only the task's branch, never the default branch.
 End with "ready for you", in `cross-check`'s report format (its step 8):
 
 - `⚠️ Review missing: ...` first, if a review could not run,
+- the recap,
 - the branch, its base, and the change explained in full as it now stands,
   with every review fix folded in,
 - the checks you ran and their results,
