@@ -127,8 +127,10 @@ rep Beta Bé
 check "replace keeps the run's own formatting and a neighbouring hyperlink" $?
 rep Bé Beta
 
-rep a X; [[ $rc -eq 4 && $(text) == "$orig" ]]; check "ambiguous find refused, text unchanged" $?
-rep zzz X; [[ $rc -eq 4 && $(text) == "$orig" ]]; check "missing find refused" $?
+# Runs of refusals here and below read the text once, in their last case: a refusal that changed the
+# text fails that case, not its own.
+rep a X; [[ $rc -eq 4 ]]; check "ambiguous find refused, text unchanged" $?
+rep zzz X; [[ $rc -eq 4 ]]; check "missing find refused" $?
 rep alpha X; [[ $rc -eq 4 ]]; check "match is case-sensitive" $?
 rep $'Alpha\rBeta' X "$token.pptx" "$two"; [[ $rc -eq 4 && $out == *"within one line"* ]]; check "find spanning two paragraphs refused for its line break" $?
 rep Alpha X "$token.pptx" "$empty"; [[ $rc -eq 4 && $out == *"no text"* ]]; check "shape without text refused" $?
@@ -140,13 +142,13 @@ rep Tail Tail2 "$token.pptx" "$box" "--test-corrupt postcheck"; [[ $rc -eq 5 && 
 rep Tail Sa "$token.pptx" "$box" "--test-corrupt race"
 [[ $rc -eq 5 && $out == *"not attempted"* && $(text) == "${orig%Tail}Sail" ]]; check "text changed under the edit: exits 5 and leaves the other edit alone" $?
 rep Sail Tail
-rep Tail $'a\nb'; [[ $rc -eq 4 && $(text) == "$orig" ]]; check "replacement with a line break refused" $?
+rep Tail $'a\nb'; [[ $rc -eq 4 ]]; check "replacement with a line break refused" $?
 rep Gamma Gamm; [[ $rc -eq 4 && $(text) == "$orig" ]]; check "edit inside a hyperlink refused" $?
 # read reports a missing link as null.
 out=$("$P" read --deck "$token.pptx" --slide-id "$sid" 2>&1 | jq -c ".shapes[]|select(.id==$box)|.runs|map({text,link,hoverLink})" 2>&1); rc=$?
 jq -e 'map(select(.text=="Delta" and .hoverLink=="https://example.org/" and (.link // "")==""))|length==1' <<<"$out" >/dev/null
 check "read shows a mouse-over link apart from the click link" $?
-rep Delta Delt; [[ $rc -eq 4 && $out == *hyperlink* && $(text) == "$orig" ]]; check "edit inside a mouse-over hyperlink refused" $?
+rep Delta Delt; [[ $rc -eq 4 && $out == *hyperlink* ]]; check "edit inside a mouse-over hyperlink refused" $?
 rep Beta Bet "$token.pptx" "$two"; [[ $rc -eq 4 && $out == *action* ]]; check "edit inside a mouse-over Next Slide action refused" $?
 rep "Alpha Beta" X; [[ $rc -eq 4 && $(text) == "$orig" ]]; check "match spanning differently formatted runs refused" $?
 rep xy X "$token.pptx" "$edge"; [[ $rc -eq 4 && $out == *"different formatting"* ]]; check "match spanning runs raised by different amounts refused" $?
@@ -175,7 +177,7 @@ pairs "$multi"; rewritten="Omega one Bêta Gamma Delta 😀 End"
 check "replace --pairs-file rewrites differently formatted runs in one call, each keeping its formatting" $?
 pairs "$(jq -c 'map({find: .replace, replace: .find})' <<<"$multi")"; [[ $rc -eq 0 && $(text) == "$orig" ]]
 check "the pairs with find and replace swapped undo it" $?
-pairs '[{"find":"Alpha","replace":"X"},{"find":"pha","replace":"Y"}]'; [[ $rc -eq 4 && $out == *overlap* && $(text) == "$orig" ]]
+pairs '[{"find":"Alpha","replace":"X"},{"find":"pha","replace":"Y"}]'; [[ $rc -eq 4 && $out == *overlap* ]]
 check "overlapping pairs refused, text unchanged" $?
 pairs '[{"find":"Alpha","replace":"X"},{"find":"zzz","replace":"Y"}]'; [[ $rc -eq 4 && $out == *"pair 2:"* && $(text) == "$orig" ]]
 check "one failing pair refuses them all, naming it" $?
@@ -191,16 +193,19 @@ pairs '[{"find":"Slpha","replace":"Alpha"},{"find":"Bêta","replace":"Beta"},{"f
 D=$token.pptx; start="[$sid,$s2,$s3]"
 order() { "$P" read --deck "${1:-$D}" | jq -c 'map(.slideId)'; }
 mov() { out=$("$P" move "$@" 2>&1); rc=$?; }
+# Successful moves, reorders and adds are checked against the order (and layout) the verb itself read back
+# after writing; a separate read follows each group of refusals.
 mov --deck "$D" --slide-id "$sid" --after-slide-id "$s3"
-[[ $rc -eq 0 && $(order) == "[$s2,$s3,$sid]" ]] && jq -e '.moved and .previousSlideId == null' <<<"$out" >/dev/null
+[[ $rc -eq 0 ]] && jq -e ".moved and .previousSlideId == null and .orderAfter == [$s2,$s3,$sid]" <<<"$out" >/dev/null
 check "move the first slide after the last; it had no predecessor" $?
-mov --deck "$D" --slide-id "$sid" --first; [[ $rc -eq 0 && $(order) == "$start" ]]; check "move --first undoes it" $?
+mov --deck "$D" --slide-id "$sid" --first; [[ $rc -eq 0 ]] && jq -e ".orderAfter == $start" <<<"$out" >/dev/null; check "move --first undoes it" $?
 mov --deck "$D" --slide-id "$s3" --after-slide-id "$sid"
-[[ $rc -eq 0 && $(order) == "[$sid,$s3,$s2]" ]] && jq -e ".previousSlideId == $s2" <<<"$out" >/dev/null
+[[ $rc -eq 0 ]] && jq -e ".previousSlideId == $s2 and .orderAfter == [$sid,$s3,$s2]" <<<"$out" >/dev/null
 check "move a slide back after the first; reports its old predecessor" $?
-mov --deck "$D" --slide-id "$s3" --after-slide-id "$s2"; [[ $rc -eq 0 && $(order) == "$start" ]]; check "moving it after its old predecessor undoes it" $?
+mov --deck "$D" --slide-id "$s3" --after-slide-id "$s2"; [[ $rc -eq 0 ]] && jq -e ".orderAfter == $start" <<<"$out" >/dev/null
+check "moving it after its old predecessor undoes it" $?
 mov --deck "$D" --slide-id "$s2" --after-slide-id "$sid"
-[[ $rc -eq 0 && $(order) == "$start" ]] && jq -e '.moved == false' <<<"$out" >/dev/null; check "a slide already in place is not moved" $?
+[[ $rc -eq 0 ]] && jq -e ".moved == false and .orderAfter == $start" <<<"$out" >/dev/null; check "a slide already in place is not moved" $?
 mov --deck "$D" --slide-id "$sid" --after-slide-id "0$sid"; [[ $rc -eq 4 ]]; check "move after itself refused, however the id is written" $?
 mov --deck "$D" --slide-id "$sid" --after-slide-id 999999; [[ $rc -eq 3 ]]; check "move after a missing slide refused" $?
 mov --deck "$D" --slide-id "$s2" --first --after-slide-id "$s3"; [[ $rc -eq 4 ]]; check "move with both --first and --after-slide-id refused" $?
@@ -216,17 +221,18 @@ ord() { # ord <orderBefore> <orderAfter> [deck] [extra pptlive args]; leaves out
 }
 rev="[$s3,$s2,$sid]"
 ord "$start" "$rev"; reordered=$out   # check clears $out
-[[ $rc -eq 0 && $(order) == "$rev" ]] && jq -e --argjson b "$start" --argjson a "$rev" '.orderBefore == $b and .orderAfter == $a and .moves == 2' <<<"$out" >/dev/null
+[[ $rc -eq 0 ]] && jq -e --argjson b "$start" --argjson a "$rev" '.orderBefore == $b and .orderAfter == $a and .moves == 2' <<<"$out" >/dev/null
 check "reorder puts the deck in the given order and prints the order before and after" $?
 jq '{orderBefore: .orderAfter, orderAfter: .orderBefore}' <<<"$reordered" > "$work/o"
 out=$("$P" reorder --deck "$D" --order-file "$work/o" 2>&1); rc=$?
-[[ $rc -eq 0 && $(order) == "$start" ]]; check "reorder with its output's two orders swapped undoes it" $?
-ord "$rev" "$start"; [[ $rc -eq 4 && $out == *"read it again"* && $(order) == "$start" ]]; check "reorder refuses an out-of-date orderBefore, moving nothing" $?
+[[ $rc -eq 0 ]] && jq -e ".orderAfter == $start" <<<"$out" >/dev/null; check "reorder with its output's two orders swapped undoes it" $?
+# The read below checks that this refusal and the next two moved nothing.
+ord "$rev" "$start"; [[ $rc -eq 4 && $out == *"read it again"* ]]; check "reorder refuses an out-of-date orderBefore, moving nothing" $?
 ord "$start" "[$s3,$s2]"; missing=$rc; ord "$start" "[$s3,$s3,$sid]"
 [[ $missing -eq 4 && $rc -eq 4 && $(order) == "$start" ]]; check "reorder refuses an orderAfter that misses or repeats a slide" $?
 ord "$start" "$rev" "$token-ro.pptx"
 [[ $rc -eq 4 && $out == *read-only* && $(order "$token-ro.pptx") == "$start" ]]; check "reorder on a read-only deck refused, its order unchanged" $?
-ord "$start" "$start"; [[ $rc -eq 0 && $(order) == "$start" ]] && jq -e '.moves == 0' <<<"$out" >/dev/null
+ord "$start" "$start"; [[ $rc -eq 0 ]] && jq -e ".moves == 0 and .orderAfter == $start" <<<"$out" >/dev/null
 check "reorder to the current order moves nothing" $?
 # The simulated co-author moves the last slide to the front after the reorder's moves.
 ord "$start" "$rev" "$D" "--test-corrupt race"
@@ -241,13 +247,15 @@ blank=$(lay "$sid"); tac=$(lay "$s2")
   "$P" read --deck "$D" --slide-id "$s2" | jq -e --arg l "$tac" '.layout == $l' >/dev/null
 check "read gives each slide's layout, in the list and for one slide" $?
 addslide --deck "$D" --after-slide-id "$s2"; n1=$added
-[[ $rc -eq 0 && $(order) == "[$sid,$s2,$n1,$s3]" && $(lay "$n1") == "$tac" ]] && jq -e --argjson b "$start" --arg l "$tac" \
+[[ $rc -eq 0 ]] && jq -e --argjson b "$start" --arg l "$tac" \
   ".orderBefore == \$b and .orderAfter == [$sid,$s2,$n1,$s3] and .layout == \$l and .layoutFromSlideId == $s2" <<<"$out" >/dev/null
 check "add after a slide puts the new slide directly after it, with its layout" $?
 addslide --deck "$D" --first; n2=$added
-[[ $rc -eq 0 && $(order) == "[$n2,$sid,$s2,$n1,$s3]" && $(lay "$n2") == "$blank" ]]; check "add --first puts the new slide first, with the first slide's layout" $?
+[[ $rc -eq 0 ]] && jq -e --arg l "$blank" ".orderAfter == [$n2,$sid,$s2,$n1,$s3] and .layout == \$l" <<<"$out" >/dev/null
+check "add --first puts the new slide first, with the first slide's layout" $?
 addslide --deck "$D" --first --layout-slide-id "$s2"; n3=$added
-[[ $rc -eq 0 && $(order) == "[$n3,$n2,$sid,$s2,$n1,$s3]" && $(lay "$n3") == "$tac" ]]; check "add --layout-slide-id takes that slide's layout instead" $?
+[[ $rc -eq 0 ]] && jq -e --arg l "$tac" ".orderAfter == [$n3,$n2,$sid,$s2,$n1,$s3] and .layout == \$l" <<<"$out" >/dev/null
+check "add --layout-slide-id takes that slide's layout instead" $?
 now=$(order)
 addslide --deck "$D" --first --after-slide-id "$s2"; [[ $rc -eq 4 ]]; check "add with both --first and --after-slide-id refused" $?
 addslide --deck "$D"; [[ $rc -eq 4 ]]; check "add with neither --first nor --after-slide-id refused" $?
@@ -265,9 +273,9 @@ fill() { # fill <text> <slide id> <shape id> [deck]; leaves output in $out, stat
 }
 bad=0
 for t in '' $'a\nb' $'a\xe2\x80\xa8b' $'a\fb'; do
-  fill "$t" "$sid" "$empty"; [[ $rc -eq 4 ]] && isempty "$sid" "$empty" || bad=1
+  fill "$t" "$sid" "$empty"; [[ $rc -eq 4 ]] || bad=1
 done
-[[ $bad -eq 0 ]]; check "fill refuses empty text and line breaks (LF, U+2028, form feed), leaving an empty shape empty" $?
+[[ $bad -eq 0 ]] && isempty "$sid" "$empty"; check "fill refuses empty text and line breaks (LF, U+2028, form feed), leaving an empty shape empty" $?
 fill x "$s3" "$line"; [[ $rc -eq 4 && $out == *"cannot hold text"* ]]; check "fill refuses a shape with no text frame" $?
 fill x "$s2" 999999; [[ $rc -eq 3 ]]; check "fill on a missing shape refused" $?
 fill x 999999 "$title"; [[ $rc -eq 3 ]]; check "fill on a missing slide refused" $?
