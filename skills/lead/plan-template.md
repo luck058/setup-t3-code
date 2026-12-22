@@ -13,6 +13,7 @@ When you send the plan for review, send the reviewer view: delete every
 # Plan: <one line>
 
 requests: r-<YYYYMMDD>-<NN>
+risk tier: <normal | security-boundary | unconfirmed (strict)>, as `tier` in state.md
 
 ## Request r-<YYYYMMDD>-<NN>
 <the owner's request, verbatim>
@@ -57,7 +58,8 @@ One atomic, testable requirement each, in EARS form:
 
 Each `### requirement` and `### item` heading becomes a `[[requirement]]` or
 `[[item]]` table with that `id`; each `- key:` line is that TOML key. Leave
-a key out rather than writing "none".
+a key out rather than writing "none". `risk tier` is lead's own line, with no
+harness key: conversion drops it.
 
 ## Checks before review
 

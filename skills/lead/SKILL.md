@@ -59,10 +59,17 @@ conversations, transcripts, and contact or account details with
   ```
 
 - Keep `state.md` in the task directory and update it at every step: step,
-  branch, base commit, pending checker call, open findings, `status`
+  branch, base commit, `tier`, pending checker call, open findings, `status`
   (running, needs owner, blocked, done), `result` and `notified` (yes, no).
   Write a checker call's id there before you dispatch it, and dispatch with
   `clientRequestId` `<slug>-<call>`.
+- Risk tier: whenever you call the work not small (step 2, or when small
+  work grows), propose a tier with that call: `security-boundary` when the
+  change guards permissions, auth, secrets, sandboxing or approvals, else
+  `normal`. Record the owner's answer as `tier`, but don't wait for it:
+  until the owner confirms one, the tier is `unconfirmed (strict)`. A task
+  thread takes the tier from its programme entry instead. Every brief
+  carries the tier and the usage context, as `cross-check` step 3 says.
 
 ## 2. Size call
 
@@ -96,9 +103,8 @@ Skip it only when there is no material choice to make. Write the reason in
 one line, show it to the owner, and log it in your reply. "I already know
 the answer" is not a reason.
 
-A blind reply has no findings to dispose. Record it with `--findings 0`, and
-in the plan's `alternatives` say which of its ideas you took and why you
-dropped the rest.
+A blind reply has no findings to dispose. In the plan's `alternatives` say
+which of its ideas you took and why you dropped the rest.
 
 ## 4. Plan
 
@@ -126,9 +132,20 @@ tool proves (a codemod, a generated file, a rename checked by the compiler).
 Say so to the owner. The diff review still runs.
 
 This gate blocks: do not implement until every blocker and should finding is
-fixed, accepted by the owner, or settled under the dispute rule. If the
-checker cannot review the plan, stop and hand back with
+closed by a `cross-check` step 7 outcome (a rebuttal only once settled). If
+the checker cannot review the plan, stop and hand back with
 `⚠️ Review missing` (the `cross-check` unavailable rule).
+
+**Rounds**, at every falsify gate (a study's included): register each call
+with `--round` as `cross-check` step 2 says. Rounds count per gate across
+the whole task, so the review of a replan (step 6, or a study's pilot) is
+the plan gate's next round, not a new round 1. Run a later round, with the
+later-round brief, only when what was reviewed changed beyond the findings
+themselves: a replan, a new requirement or item, new code paths, a changed
+interface. Otherwise verify the fixes yourself and send any rebuttal in one
+focused reconsideration call, registered with the round it reconsiders.
+At most 2 rounds per gate: a third needs the owner's go, and the gate stays
+pending meanwhile.
 
 ## 6. Implement
 
@@ -160,14 +177,9 @@ Review the diff against the base with `briefs/falsify.md`, `--origin gate
 while it runs.
 
 This gate blocks the commit. Dispose of every finding, and close every
-blocker and should: fixed, accepted by the owner, or a rebuttal settled under
-the `cross-check` dispute rule (a rebuttal alone does not close it). If the
-owner must decide, hand back uncommitted.
-
-Run a second round only if a fix changed behaviour beyond the finding itself
-(new code paths, a changed interface), using the later-round brief, which
-also carries open rebuttals. Otherwise verify the fixes yourself and send
-any rebuttal in one focused reconsideration call.
+blocker and should by a `cross-check` step 7 outcome (a rebuttal only once
+settled). If the owner must decide, hand back uncommitted. Rounds work as
+in step 5.
 
 ## 8. Commit and hand back
 
@@ -180,7 +192,8 @@ End with "ready for you", in `cross-check`'s report format (its step 8):
 - the branch, its base, and the change explained in full as it now stands,
   with every review fix folded in,
 - the checks you ran and their results,
-- one Review section covering every check-in.
+- one Review section covering every check-in, with its "Declined as
+  unlikely" list, so the owner can overrule any of them.
 
 If the owner asks for a PR, its description gets a short check-in summary
 (modes run, finding counts by outcome, anything unresolved or missing) and
@@ -212,13 +225,13 @@ A programme is the owner's goal split into tasks, tracked from this thread.
 1. **Intake.** Take the goal verbatim; ask if it is unclear. Register a
    programme slug with `record start` and keep `programme.md` in its
    directory: the goal, the deliverable and the end-to-end acceptance check;
-   the tasks (slug, request, study or change, repo, base, depends, status,
-   link, result: `branch@sha` or the reviewed deliverable's path; a task's
-   directory is `../../<repo>/<slug>` from this one); candidates from
+   the tasks (slug, request, study or change, repo, base, depends, tier,
+   status, link, result: `branch@sha` or the reviewed deliverable's path; a
+   task's directory is `../../<repo>/<slug>` from this one); candidates from
    studies with their status; decisions taken and open. A change task covers
    one repo; work that waits on the owner stays an open decision. Show the
-   split and stop for the owner to confirm it. A later `/lead` here for the
-   same goal adds tasks.
+   split, with a proposed tier per task (step 1), and stop for the owner to
+   confirm it. A later `/lead` here for the same goal adds tasks.
 2. **Run tasks** one at a time, in `depends` order. Whenever this thread
    runs, first read each task's `state.md`: its `status` counts
    even if no message came. A small task in this repo, or in none, runs here
@@ -248,8 +261,9 @@ A programme is the owner's goal split into tasks, tracked from this thread.
    owner its link. Outside T3, or if the start fails, give the owner one line
    per task to start in that repo.
 3. **After a study,** list every candidate as doing, not doing (and why), or
-   the owner's choice, and stop for the owner to pick. On the reply, record
-   the decision, add the picked tasks with their dependencies, and go on.
+   the owner's choice, with a proposed tier for each, and stop for the
+   owner to pick. On the reply, record the decision, add the picked
+   tasks with their dependencies and confirmed tiers, and go on.
 4. **Accept and hand back.** Run the acceptance check on all task results
    together, naming the commits. Hand back against the goal: done; not done
    and why, including candidates not taken; what needs the owner, as the
