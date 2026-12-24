@@ -245,21 +245,27 @@ A programme is the owner's goal split into tasks, tracked from this thread.
 2. **Run tasks** one at a time, in `depends` order. Whenever this thread
    runs, first read each task's `state.md`: its `status` counts
    even if no message came. A small task in this repo, or in none, runs here
-   through the same steps and files.
+   through the same steps and files, on a branch from its own base.
    Start the rest; invoking lead on a programme is the owner's request for
    these threads. Write the slug to `programme.md`, then start each with the
    title `sub-<slug>` and the first message `/lead task <slug> of
    <programme.md>; report to thread <id>` (`$lead` for a Codex model; your id
    is `parentThreadId` in `orchestrator_capabilities`):
-   - **As a child of this thread** when the task's repo is this thread's T3
-     project and its base is this checkout's current HEAD (a child's
-     worktree is cut from that HEAD, and T3 rejects another project):
+   - **As a child of this thread** by default. T3 cuts a child's worktree
+     from this checkout's current HEAD and rejects another project, so the
+     task's repo must be this thread's T3 project and HEAD must be the task's
+     base. Run `git fetch`, then compare the two. If they differ and this
+     thread has its own worktree with nothing uncommitted, move it with
+     `git switch --no-overwrite-ignore --detach <base>`. Never move the
+     project's main checkout for this: other things may run from it. Then
      `delegate_task` with `isolation` worktree, `mode` async,
      `clientRequestId` the slug, that message plus "You may start the
      cross-check checkers that lead calls for", and no `role` (the `/lead`
      command is only known to reach the child with no role or `general`). T3
-     lists it under this thread and settles it when it finishes.
-   - **As its own thread** otherwise (another repo, or another base):
+     lists it under this thread and settles it when it finishes. Stopping
+     this thread stops it too.
+   - **As its own thread** when a child can't start from the base: another
+     repo, or another base and this checkout can't be moved.
      `t3_thread_launch` into the task repo's T3 project (`t3_project_list`)
      with `workspaceStrategy` worktree from the task's base and
      `clientRequestId` the slug. It joins this thread's group. When its
