@@ -48,7 +48,8 @@ main{display:grid;grid-template-columns:minmax(0,1.75fr) minmax(0,1fr);min-heigh
 #nowt .chip{background:var(--hot);color:var(--hotink);border:1.5px solid var(--hotink);border-radius:7px;padding:1px 8px;font-weight:650}
 #nowt .vb{font-weight:600}
 #nowt .ar{display:inline-flex}
-#keyb{border:0;background:none;padding:6px 0;min-height:36px;font-size:13px;text-decoration:underline;color:var(--ink);margin-left:auto}
+.nowb{display:flex;gap:16px;margin-left:auto}
+.nowb button{border:0;background:none;padding:6px 0;min-height:36px;font-size:13px;text-decoration:underline;color:var(--ink)}
 .key{position:absolute;left:max(2vw,12px);right:max(2vw,12px);bottom:56px;z-index:5;display:flex;flex-wrap:wrap;gap:6px 18px;padding:12px 14px;font-size:13px;color:var(--mute);background:var(--bg);border:1px solid var(--plane2);border-radius:10px;box-shadow:0 6px 24px rgba(0,0,0,.12)}
 .key[hidden]{display:none}
 .key b{color:var(--ink);font-weight:600}
@@ -162,6 +163,11 @@ main{display:grid;grid-template-columns:minmax(0,1.75fr) minmax(0,1fr);min-heigh
  .key{bottom:auto;top:8px}
  .words{padding:16px 16px 12px}
 }
+/* full screen: the drawing, the line under it and the controls */
+.app.full{grid-template-rows:minmax(0,1fr) auto}
+.full header,.full .right{display:none}
+.full main{grid-template:minmax(0,1fr)/minmax(0,1fr)}
+.full .left{border:0}
 @media (prefers-reduced-motion:reduce){.node,.edge,.g-group{transition:none}}
 </style>
 </head>
@@ -180,7 +186,7 @@ main{display:grid;grid-template-columns:minmax(0,1.75fr) minmax(0,1fr);min-heigh
   <section class="left">
    <div class="crumb" id="crumb" hidden></div>
    <div class="board" id="board" role="img"></div>
-   <div class="now" id="now"><span class="nl">Now</span><span id="nowt"></span><button id="keyb" aria-expanded="false" aria-controls="key">Key to the arrows</button></div>
+   <div class="now" id="now"><span class="nl">Now</span><span id="nowt"></span><span class="nowb"><button id="keyb" aria-expanded="false" aria-controls="key">Key to the arrows</button><button id="fullb">Full screen</button></span></div>
    <div class="key" id="key" hidden></div>
   </section>
   <section class="right" id="right">
@@ -239,6 +245,8 @@ const CLS = {label: 't', sub: 's', fact: 'f', file: 'fp'};
 let cur = {did: null, size: null, svg: null, scale: 1};
 // On a narrow screen the drawing may be taller than its box and scroll, so it can stay readable.
 const narrow = () => $('board').clientWidth < 600;
+const PAD = 6, MIN_SCALE = 9 / 11.5;   // the smallest scale that keeps the smallest text at 9px (as in build.py)
+const isFull = () => document.querySelector('.app').classList.contains('full');
 function cardText(n, r, lines) {
   let total = 0, prev = null;
   for (const l of lines) { if (l.kind === 'fact' && prev !== 'fact') total += 6; if (l.kind === 'file') total += 6; total += LH[l.kind]; prev = l.kind; }
@@ -256,7 +264,9 @@ function cardText(n, r, lines) {
   return h;
 }
 async function draw(did, isMap) {
-  const size = narrow() ? 'narrow' : 'wide';
+  const b = $('board'), full = isFull();
+  const wideTooSmall = full && b.clientWidth / (D.diagrams[did].layout.wide.w + 2 * PAD) < MIN_SCALE;
+  const size = narrow() || wideTooSmall ? 'narrow' : 'wide';
   if (cur.did === did && cur.size === size && cur.svg && cur.isMap === !!isMap) return;
   const g = D.diagrams[did], L = g.layout[size];
   let h = '';
@@ -287,11 +297,13 @@ async function draw(did, isMap) {
     h += `<g class="node nk-${esc(n.kind || 'code')}" data-id="${esc(n.id)}" ${isMap ? 'tabindex="0" role="button"' : ''}>` +
       `<rect x="${r[0]}" y="${r[1]}" width="${r[2]}" height="${r[3]}" rx="9"/>${cardText(n, r, N.lines)}</g>`;
   }
-  const pad = 6, b = $('board'), W = L.w + 2 * pad, H = L.h + 2 * pad;
+  const W = L.w + 2 * PAD, H = L.h + 2 * PAD;
   const fitW = Math.min(b.clientWidth / W, 1.15);
-  const tall = size === 'narrow' && H * fitW > b.clientHeight + 1;
+  // Full screen on a phone held sideways: the wide drawing scrolls too, rather than shrink past reading.
+  const mayScroll = size === 'narrow' || (full && b.clientHeight / H < MIN_SCALE);
+  const tall = mayScroll && H * fitW > b.clientHeight + 1;
   b.classList.toggle('tall', tall);
-  b.innerHTML = `<svg xmlns="${NS}" viewBox="${-pad} ${-pad} ${W} ${H}" preserveAspectRatio="xMidYMid meet" class="${isMap ? 'map' : ''}"` +
+  b.innerHTML = `<svg xmlns="${NS}" viewBox="${-PAD} ${-PAD} ${W} ${H}" preserveAspectRatio="xMidYMid meet" class="${isMap ? 'map' : ''}"` +
     (tall ? ` style="height:${Math.round(H * fitW)}px"` : '') + ` aria-label="${esc(g.title || did)}">${h}</svg>`;
   cur = {did, size, svg: b.firstChild, L, isMap: !!isMap, scale: tall ? fitW : Math.min(b.clientWidth / W, b.clientHeight / H)};
   fitText();
@@ -327,6 +339,18 @@ function legend(g) {
   $('key').innerHTML = h;
 }
 $('keyb').onclick = () => { const k = $('key'); k.hidden = !k.hidden; $('keyb').setAttribute('aria-expanded', String(!k.hidden)); };
+// Full screen fills the page. Where the browser allows it (not on an iPhone), its own full screen hides its bars too.
+function showFull(on) {
+  document.querySelector('.app').classList.toggle('full', on);
+  $('fullb').textContent = on ? 'Exit full screen' : 'Full screen';
+}
+function setFull(on) {
+  showFull(on);
+  if (on) document.documentElement.requestFullscreen?.().catch(() => {});
+  else if (document.fullscreenElement) document.exitFullscreen();
+}
+$('fullb').onclick = () => setFull(!isFull());
+document.addEventListener('fullscreenchange', () => showFull(!!document.fullscreenElement));
 // A close-up says where it sits on the map, and the way back.
 function crumb(g) {
   const c = $('crumb');
@@ -387,11 +411,12 @@ function paint(vis, focus, trail) {
   });
   // Scroll to the step's main subject: the first id in its focus list.
   cur.focus = [...hot];
-  const b = $('board'), first = cur.focus.length ? cur.svg.querySelector(`[data-id="${CSS.escape(cur.focus[0])}"]:is(.node,.edge)`) : null;
+  const b = $('board'), first = cur.focus.length ? cur.svg.querySelector(`[data-id="${CSS.escape(cur.focus[0])}"]`) : null;
   if (b.classList.contains('tall') && first) {
-    const r = first.getBoundingClientRect(), br = b.getBoundingClientRect();
-    if (r.top < br.top + 8 || r.bottom > br.bottom - 8)
-      b.scrollTo({top: b.scrollTop + r.top - br.top - (br.height - r.height) / 2, behavior: reduced ? 'auto' : 'smooth'});
+    const r = (first.querySelector('.gl') || first).getBoundingClientRect(), br = b.getBoundingClientRect();
+    const inView = r.top >= br.top + 8 && r.bottom <= br.bottom - 8;
+    // In view already: scroll to where it is, which stops a scroll the previous step began.
+    b.scrollTo({top: b.scrollTop + (inView ? 0 : r.top - br.top - (br.height - r.height) / 2), behavior: reduced ? 'auto' : 'smooth'});
   }
 }
 let tokTimer = 0;
@@ -569,6 +594,7 @@ async function showMap() {
   cur.svg = null; await draw(D.map, true); paint(null, []); nowLine(null);
 }
 function mapPick(id) {
+  setFull(false);   // what the box does is told beside the drawing
   const n = D.diagrams[D.map].nodes.find(x => x.id === id);
   paint(null, [id]);
   nowFor(D.diagrams[D.map], [id]);
@@ -609,17 +635,17 @@ $('t-watch').onclick = () => setMode('watch', idx < 0 ? 0 : idx);
 $('t-read').onclick = () => setMode('read', idx < 0 ? 0 : idx);
 $('t-map').onclick = () => setMode('map');
 addEventListener('keydown', ev => {
+  if (ev.key === 'Escape') { $('code').classList.remove('open'); setFull(false); return; }
   if (ev.target.closest('input,select,textarea') || mode === 'map') return;
   if (ev.key === 'ArrowRight') { ev.preventDefault(); go(idx + 1); }
   else if (ev.key === 'ArrowLeft') { ev.preventDefault(); go(idx - 1); }
   else if (ev.key === ' ' && mode === 'watch' && !ev.target.closest('button')) { ev.preventDefault(); const au = $('au'); au.paused ? au.play().catch(() => {}) : au.pause(); }
-  else if (ev.key === 'Escape') $('code').classList.remove('open');
 });
 let rz = 0;
 new ResizeObserver(() => { clearTimeout(rz); rz = setTimeout(async () => {
   if (!mode) return;
-  const keep = cur.isMap; cur.svg = null;
-  if (keep) { await draw(D.map, true); paint(null, []); } else if (idx >= 0) await render(idx, false, true);
+  const {isMap, focus} = cur; cur.svg = null;
+  if (isMap) { await draw(D.map, true); paint(null, focus); } else if (idx >= 0) await render(idx, false, true);
 }, 120); }).observe($('board'));
 function cover() {
   const c = $('cover');
@@ -669,9 +695,9 @@ window.__explainer = {
   closeCode: () => $('code').classList.remove('open'),
   offscreen: () => {
     const id = (cur.focus || [])[0];
-    const el = id && cur.svg && cur.svg.querySelector(`[data-id="${CSS.escape(id)}"]:is(.node,.edge)`);
+    const el = id && cur.svg && cur.svg.querySelector(`[data-id="${CSS.escape(id)}"]`);
     if (!el) return null;
-    const r = (el.querySelector('rect') || el).getBoundingClientRect(), b = $('board').getBoundingClientRect();
+    const r = (el.querySelector('.gl') || el.querySelector('rect') || el).getBoundingClientRect(), b = $('board').getBoundingClientRect();
     const visible = Math.min(r.bottom, b.bottom) - Math.max(r.top, b.top);
     return visible < Math.min(r.height, 20) ? id : null;
   },

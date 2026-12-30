@@ -9,11 +9,13 @@ wider than the screen, diagram labels or boxes on top of each other, diagram
 text too small to read or spilling out of its box (also checked with the web font
 blocked, so the fallback font is used), a highlighted box scrolled out of sight,
 an empty line under the drawing on a step that highlights something, a phone code
-sheet that does not open, or (narrated)
-audio that does not load, does not play, or differs from the timeline by more
-than 0.5 s. Screenshots go to FOLDER/shots/: one full-size per chapter and
-size, contact sheets of every step (*-sheet*.png), and on the phone every
-code step with its code open (phone-code-sheet*.png). Look at every one.
+sheet that does not open, full screen that does not open, enlarge the diagram,
+keep every step readable (on the phone also held sideways) or close, or
+(narrated) audio that does not load, does not play, or differs from the timeline
+by more than 0.5 s. Screenshots go to FOLDER/shots/: one full-size per chapter
+and size, full screen (*-full*.png), contact sheets of every step (*-sheet*.png),
+and on the phone every code step with its code open (phone-code-sheet*.png). Look
+at every one.
 """
 
 from __future__ import annotations
@@ -39,6 +41,8 @@ CSP = ("default-src 'none'; "
        "img-src 'self' data: blob:; media-src 'self' data: blob:; connect-src 'self'")
 MIN_FONT = 9.0     # px on screen, diagram text
 SIZES = {"laptop": {"width": 1280, "height": 860}, "phone": {"width": 390, "height": 844}}
+SIDEWAYS = [{"width": 844, "height": 390}, {"width": 667, "height": 375}]   # a phone and a small one, turned
+REDRAW = 250       # ms: the page redraws 120 ms after the diagram's box changes size
 
 
 def merged(fails: list[tuple[str, str, int | None]]) -> list[str]:
@@ -122,6 +126,8 @@ def main() -> None:
             errors: list[str] = []
             page.on("console", lambda m: m.type == "error" and errors.append(m.text))
             page.on("pageerror", lambda e: errors.append(str(e)))
+            if name == "phone":   # an iPhone has no full screen for a page: only the page's own is left
+                page.add_init_script("delete Element.prototype.requestFullscreen")
             page.add_init_script("addEventListener('securitypolicyviolation', e => console.error('CSP blocked ' + e.blockedURI + ' (' + e.violatedDirective + ')'))")
 
             def shot(tag: str) -> None:
@@ -137,10 +143,7 @@ def main() -> None:
                 if sw > vp["width"]:
                     fail(f"page is {sw}px wide on a {vp['width']}px screen", step, where)
 
-            def diagram(step: int | None = None, where: str = "") -> None:
-                ov = page.evaluate("__explainer.overlaps()")
-                if ov:
-                    fail(f"overlapping: {'; '.join(ov[:4])}{' …' if len(ov) > 4 else ''}", step, where)
+            def in_sight(step: int | None = None, where: str = "") -> None:
                 mf = page.evaluate("__explainer.minFont()")
                 if mf is not None and mf < MIN_FONT:
                     fail(f"diagram text is {math.floor(mf * 100) / 100:.2f}px tall on screen, under the {MIN_FONT:.1f}px minimum; "
@@ -149,9 +152,29 @@ def main() -> None:
                 if off:
                     fail(f"the highlighted {off} is outside the visible diagram; "
                          "focus fewer things, or put the step's main subject first in focus", step, where)
+
+            def diagram(step: int | None = None, where: str = "") -> None:
+                ov = page.evaluate("__explainer.overlaps()")
+                if ov:
+                    fail(f"overlapping: {'; '.join(ov[:4])}{' …' if len(ov) > 4 else ''}", step, where)
+                in_sight(step, where)
                 spill = page.evaluate("__explainer.textOverflow()")
                 if spill:
                     fail(f"text spills out of its box: {'; '.join(spill[:3])}{' …' if len(spill) > 3 else ''}", step, where)
+
+            def view() -> dict:
+                return page.evaluate("""() => {
+                    const seen = q => document.querySelector(q).checkVisibility({visibilityProperty: true}), b = document.getElementById('board');
+                    return {others: seen('header') || seen('.right'), kept: ['#board svg', '#fullb', '#ctl'].every(seen),
+                            step: __explainer.state().idx, w: b.clientWidth, h: b.clientHeight}}""")
+
+            def open_full(where: str) -> None:
+                before = view()
+                page.click("#fullb", timeout=3000)
+                page.wait_for_timeout(REDRAW)
+                v = view()
+                if v["others"] or not v["kept"] or v["step"] != before["step"] or v["w"] * v["h"] <= before["w"] * before["h"]:
+                    fail(f"full screen did not open on the same step with a larger diagram: {before} to {v}", where=where)
 
             # cover
             page.goto(base + "?v=cover")
@@ -194,6 +217,29 @@ def main() -> None:
                     shot(f"step{i + 1:02d}")
                 thumbs.append((i + 1, page.screenshot()))
 
+            # full screen, every step: the same two drawings at another scale, so only what scale and scrolling change
+            page.evaluate(f"__explainer.go({n // 2})")
+            normal = view()
+            open_full("full screen")
+            for size in [vp] + (SIDEWAYS if name == "phone" else []):
+                page.set_viewport_size(size)
+                page.wait_for_timeout(REDRAW)
+                where = f"full screen {size['width']}x{size['height']}"
+                for i in range(n):
+                    page.evaluate(f"__explainer.go({i})")
+                    page.wait_for_timeout(REDRAW)
+                    if page.evaluate("document.documentElement.scrollWidth") > size["width"]:
+                        fail("page is wider than the screen", i + 1, where)
+                    in_sight(i + 1, where)
+                page.evaluate(f"__explainer.go({n // 2})")
+                shot("full" if size == vp else f"full-{size['width']}")
+            page.set_viewport_size(vp)
+            page.wait_for_timeout(REDRAW)
+            page.click("#fullb", timeout=3000)
+            page.wait_for_timeout(REDRAW)
+            if (back := view()) != normal:
+                fail(f"leaving full screen did not restore the page: {normal} to {back}")
+
             # map
             page.goto(base + "?v=map#map")
             page.evaluate("__explainer.ready")
@@ -207,6 +253,11 @@ def main() -> None:
                 page.wait_for_timeout(150)
                 overflow(where="map, box tapped")
                 shot("map-tapped")
+                open_full("map")
+                page.click(".map .node")   # leaves full screen, so what the box does can be read
+                page.wait_for_timeout(REDRAW)
+                if not view()["others"] or not page.query_selector(".map .node.hot"):
+                    fail("tapping a box in full screen does not go back to its explanation", where="map")
 
             # narration
             if narrated:
