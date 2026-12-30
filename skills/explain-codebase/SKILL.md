@@ -26,7 +26,8 @@ The owner picks it. Take it from the request:
   and Back.
 
 Both include a map view for coming back later, and a "Full screen" button under
-the diagram, on a phone and a laptop. If the request names no format,
+the diagram, on a phone and a laptop. During narration the full-screen controls
+hide after 3 seconds; a tap brings them back. If the request names no format,
 use narrated and say so in your reply. Switching format later only needs a
 rebuild with `--format`.
 

@@ -12,8 +12,9 @@ an empty line under the drawing on a step that highlights something, a phone cod
 sheet that does not open, full screen that does not open, enlarge the diagram,
 keep every step readable (on the phone also held sideways) or close, or
 (narrated) audio that does not load, does not play, or differs from the timeline
-by more than 0.5 s. Screenshots go to FOLDER/shots/: one full-size per chapter
-and size, full screen (*-full*.png), contact sheets of every step (*-sheet*.png),
+by more than 0.5 s, or full-screen controls that do not hide while it plays and
+come back with a tap. Screenshots go to FOLDER/shots/: one full-size per chapter
+and size, full screen (*full*.png), contact sheets of every step (*-sheet*.png),
 and on the phone every code step with its code open (phone-code-sheet*.png). Look
 at every one.
 """
@@ -121,7 +122,7 @@ def main() -> None:
         browser = p.chromium.launch(args=["--autoplay-policy=no-user-gesture-required"])
         for name, vp in SIZES.items():
             ctx = browser.new_context(viewport=vp, device_scale_factor=2 if name == "phone" else 1,
-                                      reduced_motion="reduce")
+                                      reduced_motion="reduce", has_touch=True)
             page = ctx.new_page()
             errors: list[str] = []
             page.on("console", lambda m: m.type == "error" and errors.append(m.text))
@@ -164,9 +165,14 @@ def main() -> None:
 
             def view() -> dict:
                 return page.evaluate("""() => {
-                    const seen = q => document.querySelector(q).checkVisibility({visibilityProperty: true}), b = document.getElementById('board');
+                    const seen = q => document.querySelector(q).checkVisibility({visibilityProperty: true, opacityProperty: true}), b = document.getElementById('board');
                     return {others: seen('header') || seen('.right'), kept: ['#board svg', '#fullb', '#ctl'].every(seen),
                             step: __explainer.state().idx, w: b.clientWidth, h: b.clientHeight}}""")
+
+            def tap(on: str) -> None:
+                box = page.locator(on).bounding_box()   # a bare tap at that spot, whatever is on top there
+                page.touchscreen.tap(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+                page.wait_for_timeout(100)
 
             def open_full(where: str) -> None:
                 before = view()
@@ -175,6 +181,11 @@ def main() -> None:
                 v = view()
                 if v["others"] or not v["kept"] or v["step"] != before["step"] or v["w"] * v["h"] <= before["w"] * before["h"]:
                     fail(f"full screen did not open on the same step with a larger diagram: {before} to {v}", where=where)
+                tap("#keyb")
+                key = page.locator("#key").bounding_box()
+                if not key or key["y"] < 0 or key["y"] + key["height"] > vp["height"]:
+                    fail(f"Key to the arrows does not open on the screen: {key}", where=where)
+                tap("#keyb")
 
             # cover
             page.goto(base + "?v=cover")
@@ -282,6 +293,38 @@ def main() -> None:
                     fail(f"audio did not play (position {t})")
                 page.evaluate("document.getElementById('au').pause()")
                 shot("watch")
+
+                # watching full screen, in a close-up if there is one, for its line at the top; slowed so it stays there.
+                # The audio is loaded whole first: this server sends no byte ranges, so it cannot be moved otherwise.
+                at = page.evaluate("""async () => {
+                    const D = JSON.parse(document.getElementById('data').textContent), au = document.getElementById('au');
+                    au.src = URL.createObjectURL(await (await fetch(au.src)).blob());
+                    await new Promise(r => au.onloadedmetadata = au.onerror = r);
+                    au.playbackRate = 0.25;
+                    return Math.max(0, D.chapters.flatMap(c => c.steps.map(() => D.diagrams[c.diagram])).findIndex(g => g.detail_of))}""")
+                page.evaluate(f"__explainer.mode('watch', {at})")
+                open_full("watching")
+                tap("#keyb")
+                tap("#play")
+                for do, shown in [(0, True), (2000, True), (1300, False), ("tap", True), ("tap", False), ("tap", True), (2000, True), (1300, False)]:
+                    if do == "tap":
+                        tap("#play" if shown else "#board")   # a hidden Pause must not be pressed
+                    else:
+                        page.wait_for_timeout(do)   # the controls hide 3 s after their last use
+                    v = page.evaluate("""() => {
+                        const b = document.getElementById('board').getBoundingClientRect();
+                        const seen = e => e.checkVisibility({visibilityProperty: true, opacityProperty: true});
+                        return {controls: ['#ctl', '#now', '#key', '#crumb:not([hidden])'].flatMap(q => [...document.querySelectorAll(q)]).map(seen),
+                                svg: seen(document.querySelector('#board svg')),
+                                playing: !document.getElementById('au').paused, drawing: [b.x, b.y, b.width, b.height]}}""")
+                    if not v["playing"] or not v["svg"] or set(v["controls"]) != {shown} or v["drawing"] != [0, 0, vp["width"], vp["height"]]:
+                        fail(f"the controls should be {'shown' if shown else 'hidden'} over a page-sized drawing after: {do if do == 'tap' else f'{do} ms'}; got {v}", where="watching, full screen")
+                shot("watch-full")
+                tap("#board")
+                shot("watch-full-controls")
+                tap("#fullb")
+                if not view()["others"]:
+                    fail("Exit full screen does not bring the page back", where="watching")
             if errors:
                 for e in dict.fromkeys(errors):
                     fail(f"console: {e}")

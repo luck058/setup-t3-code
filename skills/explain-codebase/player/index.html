@@ -168,7 +168,17 @@ main{display:grid;grid-template-columns:minmax(0,1.75fr) minmax(0,1fr);min-heigh
 .full header,.full .right{display:none}
 .full main{grid-template:minmax(0,1fr)/minmax(0,1fr)}
 .full .left{border:0}
-@media (prefers-reduced-motion:reduce){.node,.edge,.g-group{transition:none}}
+.full .key{grid-row:2;top:50px;bottom:auto}
+/* watching full screen: all but the drawing floats over it, and hides while the narration plays */
+.full.film{position:relative}
+.full.film :is(.crumb,.now,.ctl){position:absolute;left:0;right:0;z-index:4;background:var(--bg)}
+.full.film :is(.crumb,.now,.ctl,.key){transition:opacity .2s}
+.full.film .crumb{top:0}
+.full.film .ctl{bottom:0}
+.full.film .now{bottom:65px}   /* the height of .ctl */
+.full.film.idle{cursor:none}
+.full.film.idle :is(.crumb,.now,.ctl,.key){opacity:0;pointer-events:none}
+@media (prefers-reduced-motion:reduce){.node,.edge,.g-group,.full.film :is(.crumb,.now,.ctl,.key){transition:none}}
 </style>
 </head>
 <body>
@@ -246,7 +256,8 @@ let cur = {did: null, size: null, svg: null, scale: 1};
 // On a narrow screen the drawing may be taller than its box and scroll, so it can stay readable.
 const narrow = () => $('board').clientWidth < 600;
 const PAD = 6, MIN_SCALE = 9 / 11.5;   // the smallest scale that keeps the smallest text at 9px (as in build.py)
-const isFull = () => document.querySelector('.app').classList.contains('full');
+const app = document.querySelector('.app');
+const isFull = () => app.classList.contains('full');
 function cardText(n, r, lines) {
   let total = 0, prev = null;
   for (const l of lines) { if (l.kind === 'fact' && prev !== 'fact') total += 6; if (l.kind === 'file') total += 6; total += LH[l.kind]; prev = l.kind; }
@@ -341,7 +352,7 @@ function legend(g) {
 $('keyb').onclick = () => { const k = $('key'); k.hidden = !k.hidden; $('keyb').setAttribute('aria-expanded', String(!k.hidden)); };
 // Full screen fills the page. Where the browser allows it (not on an iPhone), its own full screen hides its bars too.
 function showFull(on) {
-  document.querySelector('.app').classList.toggle('full', on);
+  app.classList.toggle('full', on);
   $('fullb').textContent = on ? 'Exit full screen' : 'Full screen';
 }
 function setFull(on) {
@@ -351,6 +362,19 @@ function setFull(on) {
 }
 $('fullb').onclick = () => setFull(!isFull());
 document.addEventListener('fullscreenchange', () => showFull(!!document.fullscreenElement));
+// Watching full screen, the controls hide 3 s after their last use, and a tap on the drawing hides them or brings them back.
+let idleTimer = 0;
+function wake() {
+  app.classList.remove('idle');
+  clearTimeout(idleTimer);
+  if (isFull() && mode === 'watch' && !$('au').paused) idleTimer = setTimeout(() => app.classList.add('idle'), 3000);
+}
+app.addEventListener('click', ev => {
+  if (isFull() && mode === 'watch' && ev.target.closest('#board') && !app.classList.contains('idle')) app.classList.add('idle');
+  else wake();
+});
+for (const type of ['keydown', 'focusin', 'input']) addEventListener(type, wake);
+addEventListener('pointermove', ev => { if (ev.pointerType === 'mouse') wake(); });
 // A close-up says where it sits on the map, and the way back.
 function crumb(g) {
   const c = $('crumb');
@@ -521,6 +545,7 @@ async function setMode(m, at) {
   const au = $('au');
   if (m !== 'watch') au.pause();
   mode = m; setTab();
+  app.classList.toggle('film', m === 'watch'); wake();
   try { if (location.hash !== '#' + m) history.replaceState(null, '', '#' + m); } catch (e) {}
   buildCtl();
   if (m === 'map') return showMap();
@@ -579,8 +604,8 @@ if (hasAudio) {
   const au = $('au'); au.src = D.audio;
   let raf = 0;
   const loop = () => { sync(); if (!au.paused) raf = requestAnimationFrame(loop); };
-  au.addEventListener('play', () => { updateCtl(); loop(); });
-  au.addEventListener('pause', () => { cancelAnimationFrame(raf); updateCtl(); });
+  au.addEventListener('play', () => { updateCtl(); wake(); loop(); });
+  au.addEventListener('pause', () => { cancelAnimationFrame(raf); updateCtl(); wake(); });
   au.addEventListener('seeked', sync);
   au.addEventListener('ended', updateCtl);
 }
