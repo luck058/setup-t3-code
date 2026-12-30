@@ -62,7 +62,10 @@ what to produce.
    feature is one milestone. Order milestones so each builds only on those below it.
 6. **For each milestone, propose these from the code (or the agreed design)** and have the
    owner confirm the milestone as a whole; ask about a single field only where it needs
-   their judgement. Mark each criterion command you have not seen run as unverified:
+   their judgement. If the design adds or changes a running app, a data store or a
+   connection between them, first show the owner a C4 container diagram in chat, marking
+   which milestone adds what. Mark each criterion command you have not seen run as
+   unverified:
    - **`areas`:** the files it may change, as exact paths or whole trees (`src/parser/**`),
      relative to the repository root (no leading `/`, no `..`). Keep them narrow: anything
      outside them pauses the run, and a plan listing a file outside them fails its check.

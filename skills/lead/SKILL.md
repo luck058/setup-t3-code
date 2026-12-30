@@ -200,7 +200,9 @@ End with "ready for you", in `cross-check`'s report format (its step 8):
 - `⚠️ Review missing: ...` first, if a review could not run,
 - the recap,
 - the branch, its base, and the change explained in full as it now stands,
-  with every review fix folded in,
+  with every review fix folded in; if it adds, removes or reconnects
+  running apps or data stores, include a C4 container diagram of the result
+  with the changes marked,
 - the checks you ran and their results,
 - one Review section covering every check-in, with its "Declined as
   unlikely" list, so the owner can overrule any of them.
