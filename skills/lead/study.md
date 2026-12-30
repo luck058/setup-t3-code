@@ -3,7 +3,8 @@
 A study answers a question or prepares a decision: an investigation, an
 audit, a set of trials. Its deliverable is a report, a decision or an
 artifact, plus a candidate list when it proposes work. `SKILL.md`'s intake
-(step 1), personal-data rule, hand-off and resuming rules apply.
+(step 1), rules for asking the owner, personal-data rule, hand-off and
+resuming rules apply.
 
 ## Size call
 
@@ -44,4 +45,4 @@ deliverable, with no check-ins.
 7. **Publish** the deliverable in the task directory (or as an artifact if
    the owner asked) with the candidate list: each candidate's evidence,
    value, effort and your recommendation. Hand back as `SKILL.md` step 8
-   does, without the branch and commit.
+   does, without the branch, commit and PR.
