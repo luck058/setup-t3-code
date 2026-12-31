@@ -136,13 +136,13 @@ main{display:grid;grid-template-columns:minmax(0,1.75fr) minmax(0,1fr);min-heigh
 .cv li span:last-child{color:var(--mute);font-variant-numeric:tabular-nums}
 /* map panel */
 .mp{padding:22px clamp(16px,2.4vw,32px)}
-.mp h2{font-size:22px;margin:0 0 6px;line-height:1.2}
+.mp h2{font-size:22px;margin:0 0 6px;line-height:1.2;scroll-margin-bottom:120px}   /* room for the first lines under it */
 .mp ul{padding:0;margin:12px 0 0;list-style:none}
 .mp li button{width:100%;text-align:left;border:0;border-top:1px solid var(--plane2);background:none;padding:10px 0;min-height:44px}
 .mp li small{display:block;color:var(--mute)}
 #sheetx{display:none}
 @media (max-width:860px){
- main{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(300px,50dvh) auto;overflow:auto}
+ main{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(min(300px,100%),50dvh) auto;overflow:auto}
  .left{border-right:0;border-bottom:1px solid var(--plane2)}
  .right{overflow:visible}
  .app{grid-template-rows:auto minmax(0,1fr) auto}
@@ -358,9 +358,12 @@ function showFull(on) {
 function setFull(on) {
   showFull(on);
   if (on) document.documentElement.requestFullscreen?.().catch(() => {});
-  else if (document.fullscreenElement) document.exitFullscreen();
+  else if (document.fullscreenElement) return document.exitFullscreen();   // done once the page has its old size back
 }
-$('fullb').onclick = () => setFull(!isFull());
+$('fullb').onclick = ev => {
+  if (ev.detail) $('fullb').blur();   // clicked, not pressed with a key: the space bar is for Play and Pause again
+  setFull(!isFull());
+};
 document.addEventListener('fullscreenchange', () => showFull(!!document.fullscreenElement));
 // Watching full screen, the controls hide 3 s after their last use, and a tap on the drawing hides them or brings them back.
 let idleTimer = 0;
@@ -374,7 +377,8 @@ app.addEventListener('click', ev => {
   else wake();
 });
 for (const type of ['keydown', 'focusin', 'input']) addEventListener(type, wake);
-addEventListener('pointermove', ev => { if (ev.pointerType === 'mouse') wake(); });
+// Safari also sends a mouse move of no distance when the drawing scrolls itself.
+addEventListener('pointermove', ev => { if (ev.pointerType === 'mouse' && (ev.movementX || ev.movementY)) wake(); });
 // A close-up says where it sits on the map, and the way back.
 function crumb(g) {
   const c = $('crumb');
@@ -404,6 +408,9 @@ function nowFor(g, focus) {
   const gr = focus.map(id => (g.groups || []).find(x => x.id === id)).find(Boolean);
   el.innerHTML = gr ? `<span class="chip">${esc(gr.label)}</span>` : '';
 }
+const litEls = () => (cur.focus || []).map(id => cur.svg.querySelector(`[data-id="${CSS.escape(id)}"]`)).filter(Boolean);
+// The part that says what a drawn thing is: a group's heading, an arrow's label or a box. A phone's drawing leaves some arrows unlabelled.
+const mark = el => el.querySelector('.gl, .lb') || el.querySelector('rect');
 function paint(vis, focus, trail) {
   if (!cur.svg) return;
   const g = D.diagrams[cur.did];
@@ -433,11 +440,14 @@ function paint(vis, focus, trail) {
     el.classList.toggle('hid', !g.nodes.some(n => within(n.group, gid) && shown(n.id)));
     el.classList.toggle('hot', hot.has(gid));
   });
-  // Scroll to the step's main subject: the first id in its focus list.
+  // Scroll to the step's main subject: the first id in its focus list. If that is an arrow taller than the
+  // board, its middle may be a bare line, so scroll to the first label, box or heading in the list.
   cur.focus = [...hot];
-  const b = $('board'), first = cur.focus.length ? cur.svg.querySelector(`[data-id="${CSS.escape(cur.focus[0])}"]`) : null;
-  if (b.classList.contains('tall') && first) {
-    const r = (first.querySelector('.gl') || first).getBoundingClientRect(), br = b.getBoundingClientRect();
+  const b = $('board'), els = litEls();
+  if (b.classList.contains('tall') && els.length) {
+    const br = b.getBoundingClientRect();
+    let r = (els[0].querySelector('.gl') || els[0]).getBoundingClientRect();
+    if (r.height > br.height) r = (els.map(mark).find(Boolean) || els[0]).getBoundingClientRect();
     const inView = r.top >= br.top + 8 && r.bottom <= br.bottom - 8;
     // In view already: scroll to where it is, which stops a scroll the previous step began.
     b.scrollTo({top: b.scrollTop + (inView ? 0 : r.top - br.top - (br.height - r.height) / 2), behavior: reduced ? 'auto' : 'smooth'});
@@ -564,7 +574,7 @@ function buildCtl() {
     (mode === 'watch'
       ? `<button id="play" class="main" aria-label="Play">Play</button><button id="next" aria-label="Next step">${IC.next}</button>` +
         `<div class="seek"><div class="ticks">${ticks}</div><input id="seek" type="range" min="0" max="1000" value="0" aria-label="Position"></div>` +
-        `<span class="time" id="time"></span><button id="rate" aria-label="Speed">1×</button>`
+        `<span class="time" id="time"></span><button id="rate" aria-label="Speed">${$('au').playbackRate}×</button>`
       : `<button id="next" class="main" aria-label="Next step">Next ${IC.next}</button><div class="bar"><i id="barfill"></i></div><span class="count" id="count"></span>`);
   $('prev').onclick = () => go(idx - 1);
   $('next').onclick = () => go(idx + 1);
@@ -618,8 +628,8 @@ async function showMap() {
   mp.innerHTML = `<h2>${esc(D.diagrams[D.map].title || 'Map')}</h2><p class="where">Tap any box to see what it does and where the walkthrough covers it.</p>`;
   cur.svg = null; await draw(D.map, true); paint(null, []); nowLine(null);
 }
-function mapPick(id) {
-  setFull(false);   // what the box does is told beside the drawing
+async function mapPick(id) {
+  const left = setFull(false);   // what the box does is told beside the drawing
   const n = D.diagrams[D.map].nodes.find(x => x.id === id);
   paint(null, [id]);
   nowFor(D.diagrams[D.map], [id]);
@@ -646,6 +656,8 @@ function mapPick(id) {
   mp.querySelector('p:not(.where)')?.addEventListener('click', ev => {
     const b = ev.target.closest('.term'); if (b) b.title = D.glossary[b.dataset.t];
   });
+  await left;
+  mp.querySelector('h2').scrollIntoView({block: 'nearest'});   // on a phone it can be below the screen
 }
 
 // ---- header, cover, start
@@ -719,12 +731,12 @@ window.__explainer = {
   openCode: () => { $('codebtn').click(); },
   closeCode: () => $('code').classList.remove('open'),
   offscreen: () => {
-    const id = (cur.focus || [])[0];
-    const el = id && cur.svg && cur.svg.querySelector(`[data-id="${CSS.escape(id)}"]`);
-    if (!el) return null;
-    const r = (el.querySelector('.gl') || el.querySelector('rect') || el).getBoundingClientRect(), b = $('board').getBoundingClientRect();
-    const visible = Math.min(r.bottom, b.bottom) - Math.max(r.top, b.top);
-    return visible < Math.min(r.height, 20) ? id : null;
+    const els = cur.svg ? litEls() : [], b = $('board').getBoundingClientRect();
+    if (!els.length) return null;
+    const seen = el => { const r = el.getBoundingClientRect(); return Math.min(r.bottom, b.bottom) - Math.max(r.top, b.top) >= Math.min(r.height, 20); };
+    // A piece of an unlabelled arrow taller than the board says nothing: something else in focus must be in sight.
+    const own = mark(els[0]) || els[0], others = own.getBoundingClientRect().height > b.height ? els.map(mark).filter(Boolean) : [];
+    return (others.length ? others : [own]).some(seen) ? null : els[0].dataset.id;
   },
   minFont: () => {
     if (!cur.svg) return null;

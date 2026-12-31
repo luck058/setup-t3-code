@@ -10,13 +10,14 @@ text too small to read or spilling out of its box (also checked with the web fon
 blocked, so the fallback font is used), a highlighted box scrolled out of sight,
 an empty line under the drawing on a step that highlights something, a phone code
 sheet that does not open, full screen that does not open, enlarge the diagram,
-keep every step readable (on the phone also held sideways) or close, or
+keep every step readable (on the phone also held sideways) or close, a "Full
+screen" button or the explanation of a tapped map box out of sight, or
 (narrated) audio that does not load, does not play, or differs from the timeline
-by more than 0.5 s, or full-screen controls that do not hide while it plays and
-come back with a tap. Screenshots go to FOLDER/shots/: one full-size per chapter
-and size, full screen (*full*.png), contact sheets of every step (*-sheet*.png),
-and on the phone every code step with its code open (phone-code-sheet*.png). Look
-at every one.
+by more than 0.5 s, a wrong speed label, a space bar that does not play, or
+full-screen controls that do not hide while it plays and come back with a tap.
+Screenshots go to FOLDER/shots/: one full-size per chapter and size, full screen
+(*full*.png), contact sheets of every step (*-sheet*.png), and on the phone
+every code step with its code open (phone-code-sheet*.png). Look at every one.
 """
 
 from __future__ import annotations
@@ -174,6 +175,11 @@ def main() -> None:
                 page.touchscreen.tap(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
                 page.wait_for_timeout(100)
 
+            def on_screen(q: str) -> bool:
+                return page.evaluate("""q => {
+                    const r = document.querySelector(q).getBoundingClientRect(), m = document.getElementById('main').getBoundingClientRect();
+                    return r.height > 0 && r.top >= m.top - 1 && r.bottom <= m.bottom + 1}""", q)
+
             def open_full(where: str) -> None:
                 before = view()
                 page.click("#fullb", timeout=3000)
@@ -183,7 +189,7 @@ def main() -> None:
                     fail(f"full screen did not open on the same step with a larger diagram: {before} to {v}", where=where)
                 tap("#keyb")
                 key = page.locator("#key").bounding_box()
-                if not key or key["y"] < 0 or key["y"] + key["height"] > vp["height"]:
+                if not key or key["y"] < 0 or key["y"] + key["height"] > page.viewport_size["height"]:
                     fail(f"Key to the arrows does not open on the screen: {key}", where=where)
                 tap("#keyb")
 
@@ -264,11 +270,22 @@ def main() -> None:
                 page.wait_for_timeout(150)
                 overflow(where="map, box tapped")
                 shot("map-tapped")
-                open_full("map")
+            for size in [vp] + (SIDEWAYS if name == "phone" else []):
+                page.set_viewport_size(size)
+                page.goto(base + f"?v=map{size['width']}#map")
+                page.evaluate("__explainer.ready")
+                page.wait_for_timeout(REDRAW)
+                where = f"map {size['width']}x{size['height']}"
+                if not on_screen("#fullb"):
+                    fail("the Full screen button is out of sight when the page opens", where=where)
+                if not node:
+                    continue
+                open_full(where)
                 page.click(".map .node")   # leaves full screen, so what the box does can be read
                 page.wait_for_timeout(REDRAW)
-                if not view()["others"] or not page.query_selector(".map .node.hot"):
-                    fail("tapping a box in full screen does not go back to its explanation", where="map")
+                if not view()["others"] or not page.query_selector(".map .node.hot") or not on_screen(".mp h2"):
+                    fail("tapping a box in full screen does not go back to its explanation", where=where)
+            page.set_viewport_size(vp)
 
             # narration
             if narrated:
@@ -303,6 +320,16 @@ def main() -> None:
                     au.playbackRate = 0.25;
                     return Math.max(0, D.chapters.flatMap(c => c.steps.map(() => D.diagrams[c.diagram])).findIndex(g => g.detail_of))}""")
                 page.evaluate(f"__explainer.mode('watch', {at})")
+                if (speed := page.inner_text("#rate")) != "0.25×":
+                    fail(f"the speed button says {speed} while the audio plays at 0.25×", where="watching")
+                page.click("#fullb", timeout=3000)
+                page.keyboard.press("Space")
+                page.wait_for_timeout(100)
+                if view()["others"] or page.evaluate("document.getElementById('au').paused"):
+                    fail("the space bar does not play after a click on Full screen", where="watching")
+                page.evaluate("document.getElementById('au').pause()")
+                page.keyboard.press("Escape")
+                page.wait_for_timeout(REDRAW)
                 open_full("watching")
                 tap("#keyb")
                 tap("#play")
