@@ -1,6 +1,6 @@
 interface:
   display_name: "Lead"
   short_description: "Run a goal, from one code change to a programme of study and change tasks, through cross-model check-ins"
-  default_prompt: "Use $lead to take this goal through reviewed study and change tasks to ready local branches."
+  default_prompt: "Use $lead to take this goal through reviewed study and change tasks to open PRs, ready to merge."
 policy:
   allow_implicit_invocation: false

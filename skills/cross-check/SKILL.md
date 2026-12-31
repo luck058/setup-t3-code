@@ -62,8 +62,9 @@ AGENTS.md override these.
    call.
 
    `call` prints a call id. If exit code 3 reports the task or phase cap, ask
-   the owner for more calls. Pass `--owner-approved` on each call covered by
-   that approval. The flag applies to one registration at a time.
+   the owner for more calls (or see Carrying on under Disputes). Pass
+   `--owner-approved` on each call covered by that approval. The flag applies
+   to one registration at a time.
 
    If Claude Code auto mode denies an approved registration, show the owner
    the denied command and reason. The owner can switch to manual permissions
@@ -220,6 +221,11 @@ with `record dispose ... --outcome rebutted --settled-by checker|owner`. If
 the checker still disagrees, or registration is still blocked after step 2,
 stop at "ready for you" and give the owner both sides in 2-3 lines each. If
 the rebuttal loses, decide the finding by step 7 and log that.
+
+**Carrying on.** If the skill that called you says how to go on past a cap or
+an open dispute, do that instead of asking the owner, waiting or stopping.
+Leave the finding `rebutted` without `--settled-by` and report it as
+unresolved: it never counts as accepted.
 
 ## Unavailable checker
 
