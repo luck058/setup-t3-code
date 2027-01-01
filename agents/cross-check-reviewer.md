@@ -1,8 +1,8 @@
 ---
 name: cross-check-reviewer
 description: Read-only same-provider checker for the cross-check skill. Use only when cross-check dispatches a brief to it.
-model: opus
-effort: medium
+model: sonnet
+effort: high
 tools: Read, Grep, Glob, WebFetch, WebSearch
 omitClaudeMd: true
 ---

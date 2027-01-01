@@ -27,7 +27,7 @@ Do not read other T3 threads or anything under ~/.local/state/agent-collab.
 
 Repository: <absolute path>
 Usage context: <usage context>. Risk tier: <normal | security-boundary | unconfirmed (strict)>.
-<for a diff>  Base: <sha>. See: git diff <base> [-- <paths>]; git status --short
+<for a diff>  Base: <sha>. See: <exact diff commands, such as git diff <base> [-- <paths>]>; git status --short
 <for a plan>  The plan is below.
 
 ## Requirements, in the owner's words
