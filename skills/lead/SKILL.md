@@ -17,7 +17,7 @@ This skill only says which calls to make and when. Cross-check's report
 on.
 
 ```text
-request → size call → [small: implement → commit → PR → ready for you]
+request → size call → [small: implement → falsify diff → commit → PR → ready for you]
                     → blind alternative → plan → falsify plan → implement
                     → falsify diff → commit → PR → ready for you
 ```
@@ -86,7 +86,7 @@ Outside those rounds, wait for the owner only for:
 - spending money the request doesn't cover;
 - a login or permission;
 - a goal or hard limit that can't be met, or two that conflict;
-- a plan, replan or study result that needs a review it can't get;
+- a plan, replan, study result or code that needs a review it can't get;
 - a security finding with no safe way to carry on;
 - a programme's split, and the pick after a study ("Programmes" below).
 
@@ -98,8 +98,8 @@ yourself and carry on:
   reconsideration can't run:** use your judgement, or for security the safer
   option. Report it as unresolved, with both sides.
 - **The call or round limit reached:** make no more calls. Check the last fixes
-  yourself and report them as not independently reviewed. A plan, replan or
-  study result that still needs a review is a stop, as above.
+  yourself and report them as not independently reviewed. A plan, replan,
+  study result or code that still needs a review is a stop, as above.
 
 ## 0. Fit check
 
@@ -145,7 +145,7 @@ yourself and carry on:
 
 ## 2. Size call
 
-Small work gets no check-ins. Small means all three:
+Small work gets only the diff review. Small means all three:
 
 - about 30 changed lines or fewer,
 - no material design choice (one obvious way to do it),
@@ -155,12 +155,12 @@ Small work gets no check-ins. Small means all three:
 Tell the owner your call in one line, with the planned check-ins, before you
 start. The owner can override it either way. When unsure, it is not small.
 
-**Small:** make a local branch, implement, run the relevant checks, commit,
-and go to step 8. You may still self-start one check-in per phase under the
-`cross-check` rules if something turns out riskier than it looked; if it
-stops being small, say so and restart at step 3. Your work is then in the
-checkout, so pin the blind checker to the base commit as `briefs/blind.md`
-describes.
+**Small:** make a local branch, implement, run the relevant checks, and go to
+step 7, leaving the work uncommitted as step 6 says. You may still
+self-start one check-in per phase under the `cross-check` rules if something
+turns out riskier than it looked; if it stops being small, say so and restart
+at step 3. Your work is then in the checkout, so pin the blind checker to the
+base commit as `briefs/blind.md` describes.
 
 ## 3. Blind alternative (gate)
 
@@ -219,7 +219,8 @@ later-round brief, only when what was reviewed changed beyond the findings
 themselves: a replan, a new requirement or item, new code paths, a changed
 interface. Otherwise verify the fixes yourself and send any rebuttal in one
 focused reconsideration call, registered with the round it reconsiders.
-At most 2 rounds per gate.
+At the diff gate, `cross-check`'s "Required code review" decides which fixes
+need a later round. At most 2 rounds per gate.
 
 ## 6. Implement
 
@@ -252,7 +253,8 @@ while it runs.
 
 This gate blocks the commit. Dispose of every finding, and close every
 blocker and should as in step 5. If you must wait for the owner here, hand
-back uncommitted. Rounds work as in step 5.
+back uncommitted. Rounds work as in step 5. If code still needs a review it
+can't get, stop here: uncommitted, no PR, and not "ready for you".
 
 ## 8. Commit, publish and hand back
 

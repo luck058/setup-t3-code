@@ -1,6 +1,6 @@
 ---
 name: cross-check
-description: Consult an independent model, by default from another provider (for an Opus lead, GPT Sol), as a read-only checker. Use when the user asks to cross-check, fact-check, get the other model's blind take, or have it challenge or review a plan or diff; when the `lead` pipeline reaches a gate; or, on your own judgment at most once per phase, before committing to a decision that is costly to reverse or rests on a premise you have not verified. Not for small, low-risk changes.
+description: Consult an independent model, by default from another provider (for an Opus lead, GPT Astra), as a read-only checker. Use when the user asks to cross-check, fact-check, get the other model's blind take, or have it challenge or review a plan or diff; when the `lead` pipeline reaches a gate; when the global instructions require a review of code before a PR or a finished hand-back; or, on your own judgment at most once per phase, before committing to a decision that is costly to reverse or rests on a premise you have not verified. Don't start one yourself for a small, low-risk change unless that review is required.
 ---
 
 # Cross-check
@@ -24,28 +24,46 @@ same artifact rides inside a falsification review instead of a separate call.
 The owner's instructions in the conversation or their global CLAUDE.md /
 AGENTS.md override these.
 
-- **Checker:** the flagship family of the other provider. A Claude lead uses
-  Sol (Codex provider). A Codex lead uses Opus (Claude provider). Take the
-  highest version that
-  `orchestrator_capabilities` lists. Never use Astra or Fable unless the owner
-  names them. If the family is not listed, the checker is unavailable. Do not
-  substitute another model.
+- **Checker:** a model from the other provider. A Claude lead uses Astra
+  (Codex provider). A Codex lead uses Sonnet (Claude provider). Take the
+  highest version that `orchestrator_capabilities` lists. If the family is
+  not listed, the checker is unavailable. Do not substitute another model.
 - **Same-provider checker:** only when the owner's global instructions name
   one (a machine with a single provider). Its model and effort are whatever
   that checker defines. Call it "same-provider" next to its model in every
   report.
-- **Effort, per model in any role:** Sol `reasoningEffort: "xhigh"`, Opus
-  `effort: "medium"`. Each provider names the option differently; use the
+- **Effort, per model in any role:** Astra `reasoningEffort: "xhigh"`, Sonnet
+  `effort: "high"`. Each provider names the option differently; use the
   name from the capabilities output.
 - **Caps:** at most 1 self-started call per phase (research, implementation,
   debugging, redesign...), about that phase. Soft cap of 5 calls per task;
-  past that, ask the owner. A retry is free; a reconsideration counts.
+  past that, ask the owner. Each new owner request is a new task. A retry is
+  free; a reconsideration counts.
+
+## Required code review
+
+The owner's global instructions require a review of finished code, and `lead`
+runs it as its diff gate. It is a falsification review of the diff,
+registered with `--origin gate --phase review`.
+
+- **What to send:** the exact diff the PR or commit will contain
+  (`git diff <base>...HEAD` for what is already committed), and separately any
+  staged, unstaged and untracked changes, except parts already reviewed.
+- **Risk tier,** outside `lead` and for its small work: `security-boundary`
+  when the change guards permissions, auth, secrets, sandboxing or approvals,
+  else `normal`. The owner has approved this, so don't ask.
+- **Changes after the review:** verify a fix yourself if it does only what
+  the finding's smallest fix says. Any other code change since the review
+  needs another round.
+- **No review, no finish:** if the checker is unavailable, or a cap leaves
+  code that still needs review, don't commit, open a PR or call the work
+  finished. Hand back as Unavailable checker says for a blocked gate.
 
 ## Steps
 
-1. **Justify the call.** Unless the owner asked for it or a `lead` gate
-   requires it, write one line first: what result would change your next
-   action. If nothing would, do not call.
+1. **Justify the call.** Unless the owner asked for it, or a `lead` gate or
+   the owner's global instructions require it, write one line first: what
+   result would change your next action. If nothing would, do not call.
 2. **Register the call.** The script enforces the caps and logs everything
    outside every repo. Its path is `${CLAUDE_SKILL_DIR}/scripts/record` in
    Claude Code, or `scripts/record` next to this SKILL.md in Codex.
@@ -78,7 +96,8 @@ AGENTS.md override these.
    `personal machine, single owner`, or `work machine, single owner` when
    your instructions name `cross-check-reviewer` as the checker (the work
    profile). The risk tier is the one the owner confirmed for the task,
-   `normal` or `security-boundary`; otherwise `unconfirmed (strict)`. Save
+   `normal` or `security-boundary`, or the one Required code review sets;
+   otherwise `unconfirmed (strict)`. Save
    the brief in the task directory that `record start` printed, never in
    the checkout: the script flags new files there as checker edits, and a
    blind checker can read them. If you already have an answer or plan, save
@@ -109,7 +128,7 @@ AGENTS.md override these.
    checked. Do not give your answer, plan or reasoning yet: the owner reads
    one answer, after the review.
    If the checker cannot answer, follow Unavailable checker: a plan review
-   still blocks; other gates open with a flag.
+   and a required code review still block; other gates open with a flag.
 6. **Take the result.** Save the reply and check the checkout:
 
    ```bash
@@ -235,8 +254,9 @@ None of these is approval.
 
 1. Retry once with `--retry-of`.
 2. If it fails again, do not substitute a model.
-   - Review of a plan (owner-requested or gate): the gate stays closed. Do
-     not implement the plan. Stop and hand back with
+   - Review of a plan (owner-requested or gate), or a required code review:
+     the gate stays closed. Do not implement the plan, or commit the code or
+     open a PR. Stop and hand back as not finished, with
      `⚠️ Review missing: <mode> on <artifact>` at the top of your reply.
    - Any other owner-requested or gate call: finish the work, stop at "ready
      for you", and put `⚠️ Review missing: <mode> on <artifact>` at the top

@@ -11,7 +11,7 @@ Created in [T3 Code](https://t3.codes).
                                 # ~/.claude/skills and ~/.agents/skills,
                                 # and defaults/AGENTS.md as ~/.claude/CLAUDE.md and ~/.codex/AGENTS.md
 ./install.sh --profile work     # Claude Code only: no Codex links, no discover, plus powerpoint-live and defaults/work.md
-                                # as a user rule, the cross-check-reviewer subagent (Opus, medium)
+                                # as a user rule, the cross-check-reviewer subagent (Sonnet, high)
                                 # and credit-guard (below)
 ./install.sh                    # the remembered profile, or personal if none was chosen
 ./install.sh --dry-run          # show what would change
@@ -20,7 +20,7 @@ Created in [T3 Code](https://t3.codes).
 
 The installer remembers the profile, so later runs need no flag. On a work
 machine, cross-check uses the `cross-check-reviewer` subagent as a
-same-provider checker instead of Sol.
+same-provider checker instead of Astra.
 
 Each skill and global file is a symlink back to this repo, so edits here take effect at once.
 Other entries in those directories are left alone. Re-run after adding or
