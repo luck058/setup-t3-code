@@ -441,13 +441,14 @@ function paint(vis, focus, trail) {
     el.classList.toggle('hot', hot.has(gid));
   });
   // Scroll to the step's main subject: the first id in its focus list. If that is an arrow taller than the
-  // board, its middle may be a bare line, so scroll to the first label, box or heading in the list.
+  // board, its middle may be a bare line, so scroll to the first label, box or heading in the list, or else to
+  // the arrow's head, which points at its box.
   cur.focus = [...hot];
   const b = $('board'), els = litEls();
   if (b.classList.contains('tall') && els.length) {
     const br = b.getBoundingClientRect();
     let r = (els[0].querySelector('.gl') || els[0]).getBoundingClientRect();
-    if (r.height > br.height) r = (els.map(mark).find(Boolean) || els[0]).getBoundingClientRect();
+    if (r.height > br.height) r = (els.map(mark).find(Boolean) || els[0].querySelector('.head')).getBoundingClientRect();
     const inView = r.top >= br.top + 8 && r.bottom <= br.bottom - 8;
     // In view already: scroll to where it is, which stops a scroll the previous step began.
     b.scrollTo({top: b.scrollTop + (inView ? 0 : r.top - br.top - (br.height - r.height) / 2), behavior: reduced ? 'auto' : 'smooth'});
@@ -555,6 +556,7 @@ async function setMode(m, at) {
   const au = $('au');
   if (m !== 'watch') au.pause();
   mode = m; setTab();
+  $('main').scrollTop = 0;   // a new view starts at its drawing
   app.classList.toggle('film', m === 'watch'); wake();
   try { if (location.hash !== '#' + m) history.replaceState(null, '', '#' + m); } catch (e) {}
   buildCtl();
@@ -734,9 +736,10 @@ window.__explainer = {
     const els = cur.svg ? litEls() : [], b = $('board').getBoundingClientRect();
     if (!els.length) return null;
     const seen = el => { const r = el.getBoundingClientRect(); return Math.min(r.bottom, b.bottom) - Math.max(r.top, b.top) >= Math.min(r.height, 20); };
-    // A piece of an unlabelled arrow taller than the board says nothing: something else in focus must be in sight.
-    const own = mark(els[0]) || els[0], others = own.getBoundingClientRect().height > b.height ? els.map(mark).filter(Boolean) : [];
-    return (others.length ? others : [own]).some(seen) ? null : els[0].dataset.id;
+    // A piece of an unlabelled arrow taller than the board says nothing: something else in focus must be in sight, or else its head.
+    const own = mark(els[0]) || els[0], tall = own.getBoundingClientRect().height > b.height, marks = els.map(mark).filter(Boolean);
+    const want = !tall ? [own] : marks.length ? marks : [els[0].querySelector('.head')];
+    return want.some(seen) ? null : els[0].dataset.id;
   },
   minFont: () => {
     if (!cur.svg) return null;

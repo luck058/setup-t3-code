@@ -11,13 +11,14 @@ blocked, so the fallback font is used), a highlighted box scrolled out of sight,
 an empty line under the drawing on a step that highlights something, a phone code
 sheet that does not open, full screen that does not open, enlarge the diagram,
 keep every step readable (on the phone also held sideways) or close, a "Full
-screen" button or the explanation of a tapped map box out of sight, or
-(narrated) audio that does not load, does not play, or differs from the timeline
-by more than 0.5 s, a wrong speed label, a space bar that does not play, or
-full-screen controls that do not hide while it plays and come back with a tap.
-Screenshots go to FOLDER/shots/: one full-size per chapter and size, full screen
-(*full*.png), contact sheets of every step (*-sheet*.png), and on the phone
-every code step with its code open (phone-code-sheet*.png). Look at every one.
+screen" button or the explanation of a tapped map box out of sight, a view
+opened from the map scrolled past its drawing, or (narrated) audio that does not
+load, does not play, or differs from the timeline by more than 0.5 s, a wrong
+speed label, a space bar that does not play, or full-screen controls that do not
+hide while it plays and come back with a tap. Screenshots go to FOLDER/shots/:
+one full-size per chapter and size, full screen (*full*.png), contact sheets of
+every step (*-sheet*.png), and on the phone every code step with its code open
+(phone-code-sheet*.png). Look at every one.
 """
 
 from __future__ import annotations
@@ -285,6 +286,10 @@ def main() -> None:
                 page.wait_for_timeout(REDRAW)
                 if not view()["others"] or not page.query_selector(".map .node.hot") or not on_screen(".mp h2"):
                     fail("tapping a box in full screen does not go back to its explanation", where=where)
+                page.click("#t-read")
+                page.wait_for_timeout(REDRAW)
+                if not on_screen("#board"):
+                    fail("after reading a map box, the next view opens scrolled past its drawing", where=where)
             page.set_viewport_size(vp)
 
             # narration
@@ -333,7 +338,7 @@ def main() -> None:
                 open_full("watching")
                 tap("#keyb")
                 tap("#play")
-                for do, shown in [(0, True), (2000, True), (1300, False), ("tap", True), ("tap", False), ("tap", True), (2000, True), (1300, False)]:
+                for do, shown in [(0, True), (2600, True), (900, False), ("tap", True), ("tap", False), ("tap", True), (2600, True), (900, False)]:
                     if do == "tap":
                         tap("#play" if shown else "#board")   # a hidden Pause must not be pressed
                     else:
@@ -341,8 +346,9 @@ def main() -> None:
                     v = page.evaluate("""() => {
                         const b = document.getElementById('board').getBoundingClientRect();
                         const seen = e => e.checkVisibility({visibilityProperty: true, opacityProperty: true});
+                        const svg = document.querySelector('#board svg'), s = svg.getBoundingClientRect();
                         return {controls: ['#ctl', '#now', '#key', '#crumb:not([hidden])'].flatMap(q => [...document.querySelectorAll(q)]).map(seen),
-                                svg: seen(document.querySelector('#board svg')),
+                                svg: seen(svg) && s.width > 0 && Math.min(s.bottom, b.bottom) > Math.max(s.top, b.top),
                                 playing: !document.getElementById('au').paused, drawing: [b.x, b.y, b.width, b.height]}}""")
                     if not v["playing"] or not v["svg"] or set(v["controls"]) != {shown} or v["drawing"] != [0, 0, vp["width"], vp["height"]]:
                         fail(f"the controls should be {'shown' if shown else 'hidden'} over a page-sized drawing after: {do if do == 'tap' else f'{do} ms'}; got {v}", where="watching, full screen")
