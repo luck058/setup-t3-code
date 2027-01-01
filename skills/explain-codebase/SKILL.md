@@ -25,7 +25,9 @@ The owner picks it. Take it from the request:
 - **steps**: the same page without audio. The reader moves through it with Next
   and Back.
 
-Both include a map view for coming back later. If the request names no format,
+Both include a map view for coming back later, and a "Full screen" button under
+the diagram, on a phone and a laptop. During narration the full-screen controls
+hide after 3 seconds; a tap brings them back. If the request names no format,
 use narrated and say so in your reply. Switching format later only needs a
 rebuild with `--format`.
 
@@ -78,8 +80,9 @@ file). `PY` is `~/.cache/explain-codebase/venv/bin/python`.
 7. **Check the page:** `PY scripts/shoot.py <folder>`. It visits every step at
    laptop and phone size under the publishing site's security rules, once
    more with the web font blocked. Fix every failure. Then look at every image
-   in `<folder>/shots/`: one full-size screenshot per chapter and size, and
-   contact sheets that show every step (the sheets are enough for the rest).
+   in `<folder>/shots/`: one full-size screenshot per chapter and size, full
+   screen, and contact sheets that show every step (the sheets are enough for the
+   rest).
    Look for:
    - crowded or misleading drawings;
    - arrows whose meaning isn't obvious;
